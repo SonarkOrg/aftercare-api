@@ -361,7 +361,7 @@ Chaque flux indique : qui, comment, où, sur quel support, et quand c'est détru
 |---|---|---|---|---|
 | FX-1 Navigateur du personnel ↔ API | JSON sur HTTPS; jeton porteur Auth0 joint seulement aux chemins de la liste blanche | Tout le dossier selon le rôle | Émetteur et audience validés; rôles relus dans `staff_members` à chaque requête; CORS limité à `CORS_ALLOWED_ORIGINS`; téléchargements avec `nosniff`, `no-store`, CSP `sandbox` | TLS non imposé par le code (déploiement); aucune CSP pour l'application web; aucun délai d'inactivité |
 | FX-2 Ouverture de session du personnel | Navigateur ↔ locataire Auth0 | Nom, courriel, sujet du personnel (renseignements RH, P-39.1 [I]) | Jeton d'accès en mémoire (défaut de la bibliothèque) | **La session Auth0 (témoin) survit** : `getAccessTokenSilently()` obtient un nouveau jeton sans identifiants après un rechargement ou dans un nouvel onglet, aussi longtemps que vit la session du locataire; **fermer l'onglet n'est pas une déconnexion**; MFA, durée des jetons et de la session, verrouillage : réglés dans Auth0, non vérifiables ici |
-| FX-3 Page du lien patient ↔ API | `/q/{code}` → `/api/public/q/{code}[/messages]` | Questionnaire (son titre révèle la spécialité chirurgicale, p. ex. « Suivi quotidien — chirurgie orthopédique »); date du suivi ou type, date, durée et lieu du rendez-vous; **tout le fil de messages** avec nom de la clinique et nom affiché du personnel, **chargé dès l'ouverture de la page** pour compter les non-lus; envoi de réponses et de messages (≤ 2000) | Aucun nom de patient, aucune coordonnée, aucun NAM renvoyés; `no-store`; pas de JWT accepté; 404 uniforme; `no-referrer`; limitation de débit | Code dans l'URL (historique, journaux d'infrastructure, transfert du message); pas de second facteur; nom du personnel exposé alors que le commentaire de la classe dit le contraire; lectures par lien non journalisées; tout membre du personnel qui détient le code peut répondre **au nom du patient** (journalisé `patient:link:{id}`) |
+| FX-3 Page du lien patient ↔ API | `/q/{code}` → `/api/public/q/{code}[/messages]` | Questionnaire (son titre révèle la spécialité chirurgicale, p. ex. « Suivi quotidien — chirurgie orthopédique »); date du suivi ou type, date, durée et lieu du rendez-vous; **tout le fil de messages** avec nom de la clinique et nom affiché du personnel, **chargé dès l'ouverture de la page** pour compter les non-lus; envoi de réponses et de messages (≤ 2000) | Aucun nom de patient, aucune coordonnée, aucun NAM renvoyés; `no-store`; pas de JWT accepté; 404 uniforme; `no-referrer`; limitation de débit | Code dans l'URL (historique, journaux d'infrastructure, transfert du message); pas de second facteur; nom du personnel exposé alors que le commentaire de la classe dit le contraire; lectures par lien non journalisées; tout membre du personnel qui détient le code peut répondre **au nom du patient** (journalisé `patient:link:{id}`); si un questionnaire de rendez-vous propre à une spécialité est un jour ajouté, `AppointmentDTO.questionnaireUrl` / `questionnaireDefinitionId` révélerait aussi la spécialité à la réception |
 | FX-4 Courriel (SMTP) | Relais SMTP configuré par la clinique ou le fournisseur | Destinataire, nom de la clinique, prénom (≤ 40 car.), lien personnel, téléphone de la clinique, pied fixe (911, 811) | Texte brut; **STARTTLS opportuniste (activé, non exigé** : `starttls.required` absent; vérification d'identité du serveur non configurée, défaut de la bibliothèque non vérifié); consentement `GRANTED` vérifié à la mise en file et à l'envoi; heures calmes 21 h-8 h pour l'automatique; plafonds 4/jour/patient (automatique), 3/jour/cible (manuel), 300/h | Le libellé révèle « suivi après votre intervention » ou « questionnaire préalable à votre rendez-vous »; pas de traitement des rebonds; **aucune garantie de chiffrement entre le relais et la boîte du patient**; conservation du corps (lien valide compris) chez le relais selon ses propres durées (R-56) |
 | FX-5 Texto (Twilio) | `POST https://api.twilio.com/...` | Numéro E.164, même texte que FX-4 | Mêmes portes; HTTPS | Lieu de traitement : **déclaration à obtenir** (le README dit États-Unis); pas de STOP ni d'accusé; corps (lien valide) conservé chez Twilio selon ses réglages (R-56); **les réponses du patient par texto** (souvent des symptômes) arrivent chez Twilio et ne sont traitées par aucun code (aucun webhook entrant) |
 | FX-6 Tâches | Suivi manqué, rappels, rétention, envoi | Identifiants | Bail `job_locks` (une seule instance à la fois) | — |
@@ -534,33 +534,46 @@ raccourci), indexée par hachage à clé et jamais utilisée comme identifiant. 
 | Sujet | Texte | Ce que cela exige ici |
 |---|---|---|
 | Loi applicable | LRSSS (R-22.1) art. 4 et Annexe II par. 1 : le « cabinet privé de professionnel » est un organisme; P-39.1 ne s'applique pas à ces renseignements (P-39.1 art. 3 par. 3) [V] | La clinique applique la LRSSS; le fournisseur applique P-39.1 à ses propres renseignements (clients, comptes) |
-| Collecte | art. 13 (nécessité), art. 14 (information à la collecte : six éléments, dont la durée de conservation et le droit de restreindre l'accès) [V] | Avis de la clinique (annexe clinique, section 6); l'étape d'avis de 1B reste masquée tant que la clinique n'a pas saisi de texte |
-| EFVP | art. 106 al. 1 à 4 [V]; guide MSSS 24-522-03W s. 9.3.5 [V]; guide CAI v3.1 (porte sur A-2.1 et P-39.1 seulement, utilisé **par analogie**) | Une EFVP par clinique, avant l'acquisition, proportionnée aux 5 facteurs; aucun évaluateur externe, aucune approbation, aucun dépôt ni signataire désigné par la loi [V] |
+| Collecte | art. 13 (nécessité; collecte en contravention : art. 160 par. 2); art. 14 al. 1 : informer, lors de la collecte et ensuite sur demande, en termes simples et clairs, 1° du nom de l'organisme, 2° des fins, 3° des moyens de collecte, 4° du droit d'accès et de rectification, 5° de la possibilité de restreindre ou de refuser l'accès (art. 7 ou 8) et des modalités pour le faire, 6° de la durée de conservation; art. 14 al. 2 : un seul avis par épisode de soins suffit s'il couvre toute collecte prévisible; art. 14 dernier al. : la personne qui fournit le renseignement consent à son utilisation aux fins du par. 2°; art. 15 : avis préalable supplémentaire si la technologie permet d'identifier, de localiser ou de **profiler** (« évaluer certaines caractéristiques … de la santé ») [V] | Avis de la clinique (annexe §6). **En phase 0, le patient répond déjà et écrit par `/q/` sans aucun avis dans le produit** : non-conformité R-54, action A-54 (avis sur la page du lien) et avis papier au congé. Analyse art. 15 au §5.3 |
+| EFVP | art. 106 al. 1 à 4 [V]; guide MSSS 24-522-03W s. 9.3.5 [V]; guide CAI v3.1 (porte sur A-2.1 et P-39.1 seulement, utilisé **par analogie**) | Une EFVP par clinique, au stade du projet d'acquisition [I], proportionnée aux 5 facteurs; aucun évaluateur externe, aucune approbation, aucun dépôt ni signataire désigné par la loi [V] |
 | Format structuré | art. 106 al. 2 [V]; art. 66 al. 2 [V] | Le projet doit permettre de remettre à la personne, dans un format technologique structuré et couramment utilisé, les renseignements recueillis auprès d'elle — **absent en phase 0** (R-46, action A-11) ; prévu en phase 2 (FHIR R4 + PDF) |
-| Confidentialité par défaut | art. 104 [V] | Les paramètres de confidentialité d'un produit sont au niveau le plus élevé par défaut. Constat : phases 1B-3 désactivées par défaut; consentement aux communications `UNKNOWN` par défaut (aucun envoi) [C]; notes cliniques non visibles au patient par défaut (3) |
+| Confidentialité par défaut | art. 104 [V] | L'art. 104 vise les paramètres de confidentialité d'un produit « offert à sa clientèle », donc ceux que le **patient** voit, réglés au plus haut niveau sans intervention de sa part. Phase 0 : **aucun** paramètre offert au patient. Phases 2-3 : journal visible, délégation, notifications, sections visibles — chacun doit être au niveau le plus protecteur par défaut (liste par paramètre à dresser avec la phase 2, A-42). Les interrupteurs de la clinique (`previsit_enabled`, etc.) et `contact_consent = UNKNOWN` sont de **bonnes pratiques**, pas une preuve au titre de l'art. 104 |
 | Responsabilité | art. 99, 100, 102 [V] | Personne responsable nommée; titre et coordonnées transmis au ministre et à la CAI et publiés (art. 102) |
-| Politique de gouvernance | art. 105 [V] (rôles, catégories d'utilisateurs, journalisation et sécurité, communications, **calendrier de mise à jour des produits technologiques**, incidents, plaintes, formation) | Clinique; le fournisseur fournit les éléments techniques (section 8) et le calendrier des versions |
-| Registre public des produits | art. 107 + r.1 art. 10 [V, ouvert à la recherche; non relu au contre-contrôle] | Clinique publie l'entrée; texte proposé à l'annexe clinique |
+| Politique de gouvernance | art. 105 al. 2 [V], huit éléments : 1° rôles et responsabilités; 2° catégories de personnes qui utilisent les renseignements; 3° journalisation et mesures de sécurité; 4° conditions des communications des art. 74 à 76; 5° calendrier de mise à jour des produits technologiques; 6° traitement des incidents; 7° **traitement des plaintes**; 8° formation et sensibilisation | Clinique (adoption, publication, ligne ★ de l'annexe §1); le fournisseur fournit les éléments techniques (section 8) et le calendrier des versions |
+| Registre public des produits | art. 107 + r.1 art. 10 [V, lu] : 1° type de produit; 2° brève description et fins; 3° nom du fournisseur; 4° le cas échéant, produit certifié; 5° le cas échéant, utilisation pour une décision fondée exclusivement sur un traitement automatisé | Clinique publie une entrée **par produit utilisé** : Aftercare, et sans doute aussi Auth0, le relais SMTP, Twilio et le lecteur de carte USB [I]; textes proposés à l'annexe §12 |
 | Contrat avec le fournisseur | art. 77 [V] | Écrit; clauses « sous peine de nullité » (section 7.4) |
-| Hors Québec | art. 78 et 45 [V]; art. 73 non relu | Section 7.3 |
+| Hors Québec | art. 78 et 45 [V]; art. 73 lu (vise les communications de l'art. 72, sans objet ici) [V]; Auth0 (renseignements RH du personnel) : P-39.1 art. 17 [I] | Section 7.3 |
 | Incidents | art. 108-110; r.1 art. 11-16 [V] | Section 11 |
-| Journalisation | art. 103 « Non en vigueur »; art. 265 (registre des communications) en vigueur; r.2 art. 19 transitoire [V] | Le produit dépasse déjà l'art. 265 pour certaines lectures, mais pas toutes (R-05) |
+| Journalisation et droit de l'art. 18 | art. 103 « Non en vigueur »; **art. 265** : jusqu'à l'entrée en vigueur de l'art. 103, l'organisme inscrit dans un registre toute communication d'un renseignement autre qu'à la personne ou à certaines personnes liées (1° nature du renseignement, 2° destinataire, 3° finalité et justification), et **le droit de l'art. 18 s'exerce par la consultation de ce registre** [V]; r.2 art. 19 transitoire [V] | Le journal d'accès du produit est une **mesure de sécurité** (art. 105 al. 2 par. 3°; r.2 art. 6-7), **pas** l'instrument de l'art. 18. Le produit ne soutient pas le registre art. 265 et l'annexe ne dit pas où il est tenu : non-conformité **R-51**, action A-25. Question [I]/[PO] : les envois à l'hébergeur, au relais SMTP et à Twilio, faits en vertu de l'art. 77, sont-ils des « communications » à inscrire? |
+| Conservation | art. 16 (pas au-delà de la durée nécessaire, sous réserve d'un règlement pris en vertu de l'al. 2, de la Loi sur les archives ou du Code des professions); art. 111 (au terme, détruire ou anonymiser) [V] | Conservation illimitée par défaut et impossibilité de détruire un dossier : non-conformité **R-11** (section 6) |
+| Restriction d'accès | art. 7 (la personne peut interdire l'accès à un intervenant ou une catégorie; dérogation seulement si la vie ou l'intégrité est en péril et le consentement impossible à obtenir à temps); r.1 art. 3 (avis écrit de restriction : nom, intervenant ou catégorie visé, renseignements visés); r.2 art. 4 (personne désignée qui informe des conséquences); r.2 art. 11 (conserver les renseignements de façon à respecter la restriction) [V] | Aucun moyen technique de l'appliquer : non-conformité **R-53**, action A-07 |
+| Continuité | r.2 art. 5 : les renseignements demeurent utilisables malgré tout incident affectant leur support [V] | Aucune sauvegarde, aucun test de restauration, aucune procédure de panne : R-57, A-08 |
 | Gouvernance (r.2) | art. 1-2 formation à l'embauche et annuelle; art. 3 preuve du consentement; art. 5 continuité; art. 6 revue annuelle des catégories d'utilisateurs, de la journalisation, du registre art. 265 et de l'efficacité des mesures; art. 7 analyse **au moins annuelle** des accès, utilisations et communications (Annexe II); art. 8 pas de comité pour l'Annexe II; art. 12-14 destruction irréversible, contrat écrit, preuve; art. 15 calendrier de fin de vie; art. 16 personne désignée pour les normes; art. 17 évaluation des produits **au moins aux 2 ans au regard des normes de l'art. 16** (pas une révision d'EFVP) [V] | Clinique; le produit fournit les rapports utiles (actions A-24, A-25) |
 | Règles particulières du dirigeant réseau de l'information | art. 97, 263 [V] | Peuvent viser les organismes, y compris les cabinets de l'Annexe II, **avec ou sans certification**; les règles actuellement applicables à l'Annexe II **n'ont pas été identifiées** — à vérifier (action A-32) |
-| Sanctions | art. 159 par. 4 (défaut d'aviser un incident : 3 000 à 30 000 $ personne morale; 1 000 à 10 000 $ personne physique); art. 160 par. 7 (détenir sans respecter le ch. VII s. III, art. 99-111, qui comprend l'art. 106 : 15 000 à 150 000 $ personne morale; 5 000 à 100 000 $ personne physique); art. 161 (double pour une première récidive, **triple** ensuite); art. 162 (minimum et maximum **doublés** pour l'administrateur ou le dirigeant de la société qui exploite la clinique); art. 163 (chaque jour est une infraction distincte) [V] | Exposition de la clinique et de ses dirigeants |
+| Sanctions | Art. 159 (3 000 à 30 000 $ personne morale; 1 000 à 10 000 $ personne physique) : **par. 1** conserver ou détruire en contravention (R-11); par. 4 omettre de déclarer un incident (R-47); **par. 5** manquer à une condition, autre que d'utilisation, d'une entente art. 77 (R-14). Art. 160 (15 000 à 150 000 $ personne morale; 5 000 à 100 000 $ personne physique) : **par. 2** recueillir, accéder ou utiliser en contravention (R-52, R-54, R-05); **par. 5** manquer à une condition d'utilisation d'une entente art. 77 (R-14); par. 7 détenir sans respecter le ch. VII s. III, art. 99-111, qui comprend l'art. 106. Art. 161 (double pour une première récidive, **triple** ensuite); art. 162 (minimum et maximum **doublés** pour l'administrateur ou le dirigeant de la société qui exploite la clinique); art. 163 (chaque jour est une infraction distincte) [V] | Exposition de la clinique et de ses dirigeants |
 | Inspection | art. 115-116 [V] | La CAI peut accéder au système, aux journaux et aux registres, et exiger une expertise aux frais de l'organisme |
 
 ### 5.2 Fondement de chaque utilisation
 
-| Utilisation | Fondement proposé | À confirmer par |
-|---|---|---|
-| Dossier, suivi, alertes, rendez-vous, documents, notes (F1-F3, F5) | Mission de soins de la clinique; nécessité (art. 13) | [PO] |
-| Messages et liens par courriel/texto (F4) | Nécessité pour le suivi **et** consentement aux communications enregistré (`contact_consent = GRANTED`, vérifié à l'envoi [C]) | [PO] (libellé du consentement, preuve r.2 art. 3) |
-| NAM | Nécessité pour les services assurés; question ouverte pour le reste (P1) | [PO] |
-| Préparation de la visite (F6) | Nécessité; consentement explicite aux communications et accusé de lecture de l'avis | [PO] |
-| Mon dossier, export (F7) | Droit d'accès (art. 17-18, 32-35) et format structuré (art. 106 al. 2, art. 66 al. 2) | [PO] |
-| Partage (F8) | Consentement du patient (personne de confiance); fondements légaux distincts pour les représentants (art. 22-26) | [PO] |
-| Journal d'accès, rétention, rapports (F9) | Obligation de protection (art. 99) et reddition de comptes (art. 105, r.2 art. 6-7) | [PO] |
+Pour chaque utilisation, un seul fondement est proposé : **nécessité** (art. 13, avec l'avis de l'art. 14 et le
+consentement implicite de son dernier alinéa) **ou consentement** au sens de l'art. 6. Un consentement de l'art. 6
+doit être manifeste, libre, éclairé, donné pour des fins spécifiques, demandé en termes simples et clairs pour chaque
+fin, valable seulement pour la durée nécessaire, présenté **distinctement** de toute autre information s'il est écrit,
+sinon il est **sans effet**; la preuve se conserve (r.2 art. 3); le consentement d'un mineur de 14 ans et plus est
+donné **par le mineur** (art. 6 al. 4) [V].
+
+| Utilisation | Fondement proposé | Conséquence dans le produit | À confirmer par |
+|---|---|---|---|
+| Dossier, suivi, alertes, rendez-vous, documents, notes (F1-F3, F5) | Nécessité (art. 13-14) | Avis art. 14 (A-54, annexe §6.1) | [PO] |
+| Réponses par lien (F2, F3) | Nécessité (art. 13-14), participation facultative | Avis sur la page du lien avant la première réponse (A-54) | [PO], [CL] |
+| Envoi de liens et rappels par courriel/texto (F4) | **Consentement art. 6** (le canal et le contenu dépassent ce qu'exige la mission) [I] | Le libellé lu ou montré au patient respecte l'art. 6; le produit enregistre la fin, la date, l'auteur, **qui a donné le consentement** (`consent_given_by` : patient, parent, autre) et sa durée; pour un 14-17 ans, un consentement donné par un parent est sans effet et l'envoi est bloqué (A-26) | [PO] (libellé, preuve r.2 art. 3) |
+| NAM | Nécessité à démontrer (P1) | Non recueilli par défaut | [PO] |
+| Préparation de la visite (F6) | Nécessité pour les étapes de visite; consentement art. 6 pour les communications | Accusé de l'avis; consentement présenté distinctement | [PO] |
+| Mon dossier, export (F7) | Droit d'accès (art. 17, 32-35) et format structuré (art. 106 al. 2) | — | [PO] |
+| Partage (F8) | Consentement art. 6 du patient (personne de confiance); fondements légaux distincts pour les représentants (art. 22-26) | Fin, portée et durée enregistrées | [PO] |
+| Journal d'accès, rétention, rapports (F9) | Obligation de protection (art. 99, 105; r.2 art. 6-7) | — | [PO] |
+
+Cette distinction entre aussi dans R-41.
 
 ### 5.3 Avis de collecte et consentements
 
@@ -570,18 +583,30 @@ contenus obligatoires de l'art. 14 sont listés dans l'annexe clinique (section 
 responsable. Les libellés actuels des messages révèlent qu'une intervention a eu lieu (« suivi après votre
 intervention ») [C] : décision de libellé neutre à prendre (R-04, action A-17b).
 
+**Phase 0 sans avis.** Aujourd'hui, un patient répond à des questionnaires et écrit à la clinique par `/q/` sans
+qu'aucun avis ne lui soit présenté par le produit; l'étape d'avis n'existe qu'en 1B. Tant que A-54 n'est pas fait, la
+clinique remet l'avis sur papier au congé et au moment du rendez-vous, et le consigne (annexe §6.1). R-54.
+
+**Analyse art. 15 (profilage) — conclusion laissée à la personne responsable [I]/[PO].** Les règles d'alerte
+évaluent des réponses de santé pour produire une gravité (D11) : cela peut être vu comme « évaluer certaines
+caractéristiques … de la santé » d'une personne, donc un profilage au sens de l'art. 15 al. 2. Arguments contre : la
+règle ne fait qu'attirer l'attention d'un clinicien sur une réponse que la personne a elle-même donnée, sans score
+global de la personne ni décision automatique. Si la personne responsable conclut au profilage, l'avis doit informer
+au préalable du recours à cette technologie et des moyens offerts pour activer ou non la fonction (art. 15 al. 1).
+
 ### 5.4 Droits des personnes et ce que le produit offre
 
 | Droit | Texte | Phase 0 (aujourd'hui) | Phases suivantes |
 |---|---|---|---|
-| Être informé, accéder | art. 17, 32-35 (réponse avec diligence et au plus tard 30 jours; silence = refus) [V] | Le personnel consulte le dossier et peut imprimer ou télécharger des documents un par un; **aucun export complet** | 2 : Mon dossier (sections derrière interrupteurs), export; 3 : liste des demandes avec échéance de 30 jours |
+| Être informé, accéder | art. 17, 32-35 (réponse avec diligence et au plus tard 30 jours; silence = refus) [V] | Le personnel consulte le dossier et peut imprimer ou télécharger des documents un par un; **aucun export complet** (A-11) | 2 : Mon dossier (sections derrière interrupteurs), export; 3 : liste des demandes avec échéance de 30 jours |
 | Refus momentané sur avis d'un professionnel | art. 17 al. 2 [V] | Aucun mécanisme (sans objet tant que le patient ne voit rien) | 2 : retenue individuelle, documentée, datée, levée automatique; pas de délai par catégorie |
 | Renseignements fournis par un tiers | art. 20 [V] | — | 2-3 : notes non affichées en v1; diffusion note par note par un clinicien [CL] |
-| Connaître le nom de qui a eu accès, avec date et heure | art. 18 (en vigueur) [V] | Journal ADMIN, **incomplet** (lectures non journalisées, R-05) | 1A : rôle au moment de l'accès, lectures de rendez-vous; 2 : journal visible au patient, avec la mention qu'il n'est pas le registre officiel |
+| Connaître le nom de qui a eu accès, avec date et heure | art. 18 (en vigueur) [V] | Jusqu'à l'entrée en vigueur de l'art. 103, le droit de l'art. 18 s'exerce par la consultation du registre de l'art. 265 [V]; le produit ne soutient pas ce registre (**R-51**, A-25). Le journal d'accès du produit est une mesure de sécurité (art. 105 al. 2 par. 3°; r.2 art. 6-7), pas l'instrument de l'art. 18; il est de plus incomplet (R-05) | 1A : rôle au moment de l'accès, lectures de rendez-vous; 2 : journal visible au patient, avec la mention qu'il n'est pas le registre officiel |
 | Rectification | art. 19, 37, 67, 68 [V] | Par le personnel, sur demande | 3 : demande en ligne, liste à la personne responsable |
-| Restreindre l'accès d'un intervenant | art. 7, 10 [V] | **Aucun mécanisme technique** (pas de restriction par patient) | 3 : passe par la liste des demandes; restriction technique non prévue (R-05, A-07) |
+| Restreindre l'accès d'un intervenant | art. 7, 10; r.1 art. 3; r.2 art. 4 et 11 [V] | **Aucun mécanisme technique** : la clinique ne peut pas exécuter une restriction (non-conformité **R-53**) | **Prod** : restriction par patient, par membre du personnel ou catégorie, avec dérogation journalisée et motivée au titre de l'art. 7 al. 2 (A-07); personne désignée r.2 art. 4 et procédure (annexe §1 et §10) |
 | Format structuré | art. 106 al. 2, 66 al. 2 [V] | **Absent** | 2 : FHIR R4 `Bundle` + PDF |
-| Retrait du consentement aux communications | — | Le personnel l'enregistre; plus aucun envoi | 1B-2 : le patient le fait lui-même |
+| Retrait du consentement aux communications | art. 6 [V] | Le personnel l'enregistre; plus aucun envoi | 1B-2 : le patient le fait lui-même |
+| Participer ou non aux questionnaires | art. 14 (avis), art. 13 | Participation facultative, mais le patient n'en est informé nulle part dans le produit (R-54) | Avis sur la page du lien : facultatif, refus sans conséquence sur les soins [CL] (A-54) |
 
 ---
 
@@ -606,7 +631,15 @@ intervention ») [C] : décision de libellé neutre à prendre (R-04, action A-1
 
 ### 6.2 Conséquences et décisions
 
-- Les durées sont **la décision de la clinique** [PO]; le fournisseur n'en impose aucune. L'annexe clinique contient
+- **Non-conformité R-11.** L'art. 16 interdit de conserver un renseignement au-delà de la durée nécessaire à ses fins,
+  sous réserve d'un règlement pris en vertu de son al. 2, de la Loi sur les archives ou du Code des professions; au
+  terme, l'art. 111 exige la destruction ou l'anonymisation; conserver en contravention est une infraction (art. 159
+  par. 1) [V]. Une conservation illimitée par défaut et l'impossibilité de détruire un dossier complet ne sont donc
+  pas un risque à noter : elles doivent être éliminées avant la production (A-10, Critique).
+- Les durées sont **la décision de la clinique** [PO]; le fournisseur n'en impose aucune. Pour chaque catégorie, la
+  clinique indique le minimum légal sur lequel elle s'appuie (règlement pris en vertu de l'art. 16 al. 2, s'il en
+  existe un; règlement adopté en vertu du Code des professions sur la tenue des dossiers de la profession concernée, à
+  identifier et citer par la clinique) et la raison de toute durée qui le dépasse (annexe §7). L'annexe clinique contient
   le tableau à remplir pour chaque catégorie (y compris les tables des phases 1B à 3).
 - r.2 art. 12-14 : destruction irréversible, contrat écrit pour la destruction confiée à un tiers, preuve de
   destruction [V]. Le produit produit une ligne de journal par purge (compteurs) — preuve partielle; les sauvegardes
@@ -623,10 +656,17 @@ intervention ») [C] : décision de libellé neutre à prendre (R-04, action A-1
 ### 7.1 État actuel [C]
 
 Aucun fichier des deux dépôts ne définit l'hébergeur, la région, la sauvegarde, la restauration, le chiffrement au
-repos ou le TLS vers la base (`DB_URL` par défaut sans `sslmode`). Le README dit seulement « héberger la base et les
-sauvegardes au Canada » et signale que Twilio traite aux États-Unis.
+repos ou le TLS vers la base (`DB_URL` par défaut sans `sslmode`). L'utilisateur de base par défaut est le
+superutilisateur `postgres` (`DB_USERNAME:postgres`). Le README dit seulement « héberger la base et les sauvegardes au
+Canada » et affirme que Twilio traite aux États-Unis : c'est une affirmation du produit, pas une déclaration du
+sous-traitant (à obtenir, A-13).
 
-### 7.2 Défaut sûr exigé par cette EFVP [F]
+**Qui choisit l'hébergement.** Dans le modèle retenu (§1.5), le **fournisseur** héberge et exploite l'instance de
+chaque clinique (logiciel en service). La clinique ne choisit donc pas un hébergeur : elle **autorise** les
+sous-traitants que le fournisseur propose (art. 77 al. 2 par. 3° b et dernier al.), sur la base de l'analyse art. 78
+jointe (annexe §4).
+
+### 7.2 Défaut sûr proposé par le fournisseur [F]
 
 | Élément | Défaut |
 |---|---|
@@ -634,8 +674,8 @@ sauvegardes au Canada » et signale que Twilio traite aux États-Unis.
 | Clé `PHI_ENCRYPTION_KEY` | Gestionnaire de secrets dans la même juridiction; jamais avec les sauvegardes |
 | Courriel | Relais SMTP dont les serveurs et le stockage sont au Québec, ou au Canada **avec** analyse art. 78 |
 | Texto | Fournisseur canadien si disponible; Twilio seulement après analyse art. 78 et contrat (le contenu est limité : section 7.5) |
-| Identité du personnel (Auth0) | Région du locataire à documenter; analyse art. 78 si hors Québec (renseignements du personnel seulement, pas de patients) |
-| Accès du fournisseur à la production | Depuis le Québec; nominatif; journalisé; pour le soutien seulement |
+| Identité du personnel (Auth0) | Renseignements du personnel recueillis pour la gestion des ressources humaines : exclus de la LRSSS (art. 2 al. 3) [V]; communication hors Québec régie par **P-39.1 art. 17** pour la clinique employeur [I]; région du locataire à documenter |
+| Accès du fournisseur à la production | Depuis le Québec; nominatif; par un bastion journalisé; accès d'urgence seulement avec l'accord de la clinique; aucune donnée de production dans un outil tiers ou d'IA (A-28) |
 
 Ce que ce défaut évite : l'analyse art. 78 et les clauses supplémentaires pour l'hébergement principal. **Lecture
 probable, non tranchée** : un hébergement dans une région canadienne hors Québec (p. ex. Toronto) constitue une
@@ -657,23 +697,60 @@ canal de communication (p. ex. messagerie instantanée).
 
 ### 7.4 Contrat clinique–fournisseur (art. 77) [V]
 
-Écrit, et « sous peine de nullité » (le fournisseur n'étant pas un organisme) : les dispositions applicables de la loi;
-les mesures de confidentialité et de protection, conformes aux règles de gouvernance (art. 90) et aux règles de
-l'art. 97; l'utilisation limitée au contrat. Le fournisseur : engagements de confidentialité de son personnel avant
-tout accès; n'utilise que les produits autorisés par la clinique; avise la personne responsable « sans retard » de
-toute violation ou tentative; permet les vérifications; remet les renseignements gratuitement et ne les conserve pas,
-les détruit de façon sécuritaire à la fin. Les sous-traitants sont déclarés et liés de la même façon. L'art. 77
-exclut les contrats de prestation de services de santé (sans objet ici). **Aucun modèle n'existe encore** : action A-14.
+L'art. 77 al. 2 exige un écrit et, lorsque l'exécutant n'est pas un organisme, prévoit **« sous peine de nullité »**
+(texte cité, à jour au 15 octobre 2026) :
+
+- « 1° les dispositions de la présente loi qui s'appliquent au renseignement communiqué au mandataire ou à l'exécutant
+  du contrat; »
+- « 2° les mesures qui doivent être prises par la personne ou le groupement pour s'assurer, en tout temps, pendant la
+  durée de l'exercice du mandat ou de l'exécution du contrat : a) du respect de la confidentialité du renseignement;
+  b) de la protection de ce renseignement, lesquelles mesures doivent être conformes aux règles de gouvernance des
+  renseignements visées à l'article 90 et aux règles particulières définies par le dirigeant réseau de l'information
+  en vertu de l'article 97; c) que ce renseignement ne soit utilisé que dans l'exercice du mandat ou l'exécution du
+  contrat; »
+- « 3° les obligations suivantes que doit respecter la personne ou le groupement qui exerce le mandat ou qui exécute
+  le contrat :
+  - a) transmettre à l'organisme, avant toute communication, un engagement de confidentialité complété par toute
+    personne à qui le renseignement peut être communiqué ou qui peut l'utiliser dans l'exercice du mandat ou pour
+    l'exécution du contrat;
+  - b) utiliser uniquement des produits ou services technologiques autorisés par l'organisme pour recueillir le
+    renseignement, le conserver, l'utiliser ou le communiquer lorsque le mandat est exercé ou lorsque le contrat est
+    exécuté à distance;
+  - c) aviser sans retard le responsable de la protection des renseignements de l'organisme de toute violation ou
+    tentative de violation par toute personne de l'une des obligations relatives à la protection du renseignement
+    prévues par l'entente;
+  - d) permettre à l'organisme d'effectuer toute vérification ou toute enquête relative à la protection du
+    renseignement;
+  - e) transmettre à l'organisme, sans frais, tout renseignement obtenu ou produit dans l'exercice du mandat ou
+    l'exécution du contrat, et ce, chaque fois qu'il le requiert;
+  - f) ne pas conserver le renseignement au terme du mandat ou du contrat et le détruire de façon sécuritaire. »
+- Dernier alinéa : « La personne ou le groupement qui s'adjoint un tiers pour exercer un mandat ou pour exécuter un
+  contrat de service ou d'entreprise doit en donner avis à l'organisme concerné. Le tiers est soumis aux mêmes
+  obligations […]. Toutefois, l'engagement de confidentialité prévu au sous-paragraphe a du paragraphe 3° de cet
+  alinéa et l'avis prévu au sous-paragraphe c de ce paragraphe doivent être transmis par le tiers à cette personne
+  ou à ce groupement. »
+
+Conséquences pour le fournisseur : il transmet à la clinique, **avant toute communication**, l'engagement signé de
+chaque personne qui peut accéder aux renseignements (aujourd'hui : le fondateur seul) et tient un **registre des
+engagements transmis**; il restitue sans frais **à chaque demande**, pas seulement à la fin (export A-12); il avise la
+clinique de chaque sous-traitant et fait transiter par lui leurs engagements et leurs avis de violation. L'art. 77
+exclut les contrats de prestation de services de santé (sans objet ici). Manquer à une condition de l'entente est une
+infraction (art. 159 par. 5, art. 160 par. 5). **Aucun modèle n'existe encore** : action A-14.
 
 ### 7.5 Sous-traitants et contenu exact qu'ils voient
 
-| Sous-traitant | Ce qu'il reçoit [C] | Ce qu'il ne reçoit pas [C] | Lieu | Phase |
-|---|---|---|---|---|
-| Hébergeur (à choisir) | **Tout** (base, documents, journaux, sauvegardes), chiffré au repos seulement si l'hébergeur le fait | — | À fixer (défaut : Québec) | 0 |
-| Auth0 (identité du personnel) | Nom, courriel, sujet, événements de connexion du **personnel** | Aucun renseignement de patient | Région du locataire à documenter | 0 |
-| Relais SMTP | Adresse courriel du patient, nom de la clinique, prénom (≤ 40 caractères), lien personnel (secret valide), téléphone de la clinique, pied fixe (911, 811), sujet qui indique « suivi après l'intervention » ou « questionnaire préalable » | Nom de famille, date, type ou spécialité du rendez-vous, diagnostic, réponses, NAM (test de liste blanche des variables [C]) | À choisir | 0 (+ codes de connexion et avis de sécurité en 2, invitations de délégués en 3) |
-| Twilio (texto) | Numéro E.164, même texte que le courriel (sans pied) | Idem | **États-Unis** (README) | 0 (+ 2, 3) |
-| Fournisseur Aftercare (soutien) | Selon les accès d'exploitation qui seront définis (aucun aujourd'hui, aucune clinique) | — | Montréal | 0 |
+| Sous-traitant | Ce qu'il reçoit [C] | Ce qu'il ne reçoit pas [C] | Lieu | Conservation chez le sous-traitant | Phase |
+|---|---|---|---|---|---|
+| Hébergeur (à choisir) | **Tout** (base, documents, journaux, sauvegardes), chiffré au repos seulement si l'hébergeur le fait | — | À fixer (défaut : Québec) — déclaration à obtenir | Selon le contrat (sauvegardes, journaux) — à obtenir | 0 |
+| Auth0 (identité du personnel) | Nom, courriel, sujet, événements de connexion du **personnel** (renseignements RH : P-39.1 [I]) | Aucun renseignement de patient | Région du locataire — déclaration à obtenir | Journaux de connexion selon le forfait — à obtenir | 0 |
+| Relais SMTP | Adresse courriel du patient, nom de la clinique, prénom (≤ 40 caractères), lien personnel (secret valide), téléphone de la clinique, pied fixe (911, 811), sujet qui indique « suivi après l'intervention » ou « questionnaire préalable » | Nom de famille, date, type ou spécialité du rendez-vous, diagnostic, réponses, NAM (test de liste blanche des variables [C]) | À choisir — déclaration à obtenir | Corps et journaux (lien valide compris) selon les durées du relais, souvent au-delà des ≤ 31 jours du lien — à obtenir, à réduire (R-56) | 0 (+ codes de connexion et avis de sécurité en 2, invitations de délégués en 3) |
+| Twilio (texto) | Numéro E.164, même texte que le courriel (sans pied); **réponses du patient** par texto (aucun traitement par le produit) | Idem | Déclaration à obtenir (le README dit États-Unis) | Corps des messages sortants et entrants selon les réglages du compte (caviardage du corps à activer si offert) — à obtenir (R-56) | 0 (+ 2, 3) |
+| Fournisseur Aftercare (soutien) | Selon les accès d'exploitation qui seront définis (aucun aujourd'hui, aucune clinique) | — | Montréal | Aucune copie hors de l'instance (A-28) | 0 |
+| Passerelles de sécurité et robots d'aperçu des messageries des patients (non choisis par la clinique) | Le lien; s'ils exécutent JavaScript, le questionnaire et le fil (FX-10) | — | Inconnu | Inconnue | 0 |
+
+Pour chaque sous-traitant, l'action A-13 exige les pièces suivantes, jointes à l'analyse art. 78 : contrat ou
+conditions, entente de traitement, région de traitement et de stockage, liste de ses propres sous-traitants, durées
+de conservation des corps de message et des journaux, régime d'accès gouvernemental de l'État de destination.
 
 Remarque : le lien personnel transmis au relais et à Twilio **est** un secret d'accès au questionnaire et au fil de
 messages tant que le suivi ou le rendez-vous est ouvert. Un employé du sous-traitant qui lirait les messages sortants
@@ -700,17 +777,17 @@ Seules les mesures constatées dans le code sont décrites comme existantes. Che
 | Domaine | Mesure |
 |---|---|
 | Autorisation | Table de politique unique, **refus par défaut**, test de matrice ligne à ligne; rôles relus dans `staff_members` à chaque requête (jamais tirés du jeton); désactivation immédiate; protection du dernier administrateur |
-| Authentification du personnel | Jeton Auth0 validé (émetteur, audience); sans état; jeton en mémoire dans le navigateur (défaut de la bibliothèque) |
-| Caviardage | Réception : spécialité retirée des rendez-vous, suivis retirés de la liste, réponses préalables réduites à l'existence et au nombre de signaux |
-| Chiffrement au champ | NAM et codes de lien : AES-256-GCM, IV aléatoire, AAD liée à la ligne; démarrage refusé sans clé de 32 octets |
+| Authentification du personnel | Jeton Auth0 validé (émetteur, audience); sans état; jeton d'accès en mémoire dans le navigateur (défaut de la bibliothèque). **Limite** : cela ne termine pas la session — `getAccessTokenSilently()` obtient un nouveau jeton depuis la session Auth0 après un rechargement ou dans un nouvel onglet, sans identifiants; aucune vérification de MFA (`amr`) par l'API |
+| Caviardage | Réception : spécialité retirée des rendez-vous, suivis retirés de la liste, réponses préalables réduites à l'existence et au nombre de signaux. **Contourné** tant que A-44 n'est pas fait : la réception reçoit en clair le code du lien de rendez-vous, qui ouvre tout le fil de messages (R-27); ce caviardage n'est pas compté comme contrôle de R-05 ou R-27 |
+| Chiffrement au champ | NAM et codes de lien : AES-256-GCM, IV aléatoire, AAD liée à la ligne; démarrage refusé sans clé de 32 octets. Pour le NAM, **sans effet tant que A-01 n'est pas fait** (masque en clair reconstructible) |
 | Liens patient | 256 bits d'aléa (`SecureRandom`); seul le SHA-256 sert à la recherche; même 404 pour malformé, inconnu, révoqué, échu, fermé, annulé; `no-store`; aucun JWT accepté; `no-referrer` sur la page |
 | Limitation de débit publique | 60/min/IP, 30/min/code, 10 échecs puis 1/min/IP, 429 avec `Retry-After`; `X-Forwarded-For` seulement des proxys de confiance; messages patients 10/h et 30/24 h (en base) |
-| Communications | Consentement vérifié à la mise en file **et** à l'envoi; remise à « inconnu » et annulation des envois si le courriel/téléphone change; heures calmes; plafonds; file sans corps ni lien; destinataire masqué; garde de démarrage si un fournisseur réel n'a pas ses identifiants; `FRONTEND_BASE_URL` en https exigé |
-| Journal d'accès | Consultation du dossier, révélation du NAM avec motif, téléchargement de document, fil de messages (1re page), consultation du journal, refus d'accès (limités à un par minute par sujet et chemin), et la plupart des modifications; ajout seul **au niveau applicatif** (`@Immutable`, dépôt sans mise à jour), pas de clé étrangère (survit à la suppression du patient) |
+| Communications | Consentement vérifié à la mise en file **et** à l'envoi; remise à « inconnu » et annulation des envois si le courriel/téléphone change (**ralentisseur seulement** : la même personne peut rétablir le consentement, R-43); heures calmes; plafonds; file sans corps ni lien; destinataire masqué; garde de démarrage si un fournisseur réel n'a pas ses identifiants (mais **aucune** garde contre les fournisseurs `log` par défaut, qui marquent « envoyé » sans envoyer, R-28); `FRONTEND_BASE_URL` en https exigé; SMTP : **STARTTLS opportuniste (non exigé)**, vérification d'identité du serveur non configurée (R-16, A-46) |
+| Journal d'accès | Consultation du dossier par `/medical` (et `GET /api/patients/{id}` **pour la réception seulement**), révélation du NAM avec motif, téléchargement de document, fil de messages **seulement pour une requête sans curseur** (contournable : `before=9223372036854775807` renvoie la page la plus récente sans trace, et les pages plus anciennes ne sont jamais journalisées), consultation du journal, refus d'accès **des membres actifs seulement** (les refus `NOT_STAFF` ne sont pas journalisés; limitation à un par minute par sujet et chemin, en mémoire par instance), et la plupart des modifications; ajout seul **au niveau applicatif** (`@Immutable`, dépôt sans mise à jour), pas de clé étrangère (survit à la suppression du patient) |
 | Documents | Type reconnu par les premiers octets; ≤ 10 Mo; téléchargement en pièce jointe, `nosniff`, `no-store`, CSP `default-src 'none'; sandbox` |
-| Journaux applicatifs | Identifiants et compteurs seulement; aucune exception détaillée |
-| Code tiers | Aucun script tiers, CDN, analytique ou traceur d'erreurs dans l'application web; polices intégrées |
-| Profil de développement | `/dev/token` seulement en profil `local`, lié à 127.0.0.1; refus de démarrer avec `AUTH0_ISSUER_URI` ou les profils prod/staging/qa |
+| Journaux applicatifs | Pour les journaux écrits par notre code : identifiants et compteurs seulement (constaté le 2026-11-27, non garanti par un test). Aucun gestionnaire générique d'`Exception` : une exception non prévue est écrite par le conteneur avec message et pile (A-48) |
+| Code tiers | Aucun script tiers, CDN, analytique ou traceur d'erreurs dans l'application web; polices intégrées (constaté le 2026-11-27, non garanti par un test) |
+| Profil de développement | `/dev/token` seulement en profil `local`; liaison à 127.0.0.1 **par configuration seulement** (`server.address`, remplaçable par `SERVER_ADDRESS`; `DevAuthGuard` ne vérifie pas l'adresse et ne bloque pas le profil `dev`); `?sub=` émet un jeton pour **n'importe quel** sujet; refus de démarrer avec `AUTH0_ISSUER_URI` ou les profils prod/staging/qa |
 | Rétention | Purge à double verrou, simulation par défaut, compteurs journalisés |
 | Tâches | Bail `job_locks` contre les exécutions en double |
 
@@ -718,12 +795,21 @@ Seules les mesures constatées dans le code sont décrites comme existantes. Che
 
 | Manque | Risque |
 |---|---|
-| Masque du NAM reconstructible | R-01 |
+| Masque du NAM reconstructible (servi à tout `CLINICAL_READ` par `/medical`) | R-01 |
+| La réception reçoit les codes de lien en clair; tout lien ouvre tout le fil | R-27 |
+| Le consentement se rétablit par la même personne juste après un changement de coordonnée | R-43 |
+| Rôle de base par défaut = superutilisateur `postgres` (`DB_USERNAME:postgres`) : « ajout seul » sans effet, une injection SQL peut devenir une exécution de code sur l'hôte de la base (`COPY … TO PROGRAM`), A-15 impossible | R-02, R-10 |
+| STARTTLS SMTP non exigé; vérification d'identité du serveur non configurée | R-16 |
+| Cadriciel Spring Boot 3.2.3 hors support (dépendances non corrigées depuis 02-2024 [I]); démarreur `spring-boot-starter-web-services` inutilisé | R-48 |
+| Fournisseurs d'envoi `log` par défaut, sans garde de démarrage | R-28 |
+| Aucun gestionnaire générique d'exception | FX-7 |
+| Page du lien qui charge tout le fil à l'ouverture | R-29 |
+| Session Auth0 qui survit à la fermeture de l'onglet; aucune vérification `amr` | R-07, R-08, R-09 |
 | Chiffrement au repos, sauvegardes, TLS base, hébergement, gestion de clé, restauration | R-02, R-12, R-15 |
 | MFA imposée, durée de jeton, verrouillage : non visibles (Auth0); aucun délai d'inactivité web | R-07, R-08 |
-| Lectures non journalisées (liste des patients, chronologie, liste de documents, réponses quotidiennes, alertes, suivis, tous les rendez-vous et réponses préalables, contacts d'urgence, équipe, préférences, notifications, boîte de messages, rapports, création de patient, régénération de lien, toutes les lectures par lien, échecs de lien); aucune IP, aucun rôle sur les lignes | R-05, R-06, R-45 |
+| Lectures non journalisées (liste des patients, **fiche patient `GET /api/patients/{id}` lue par un clinicien**, **pages du fil demandées avec `before`**, chronologie, liste de documents, réponses quotidiennes, alertes, suivis, tous les rendez-vous et réponses préalables, contacts d'urgence, équipe, préférences, notifications, boîte de messages, rapports, création de patient, régénération de lien, toutes les lectures par lien, échecs de lien, refus `NOT_STAFF`); aucune IP, aucun rôle sur les lignes | R-05, R-06, R-45, R-47 |
 | Journal modifiable par l'utilisateur de base de l'application; purgé par la rétention; motifs en texte libre | R-10 |
-| Aucune restriction par patient | R-05 |
+| Aucune restriction par patient (art. 7) | R-05, R-53 |
 | Aucune limite de débit sur l'API du personnel (révélation du NAM comprise) | R-06, R-18 |
 | Une seule clé, sans identifiant de clé ni rotation, pour le NAM, les codes et (1A) l'index | R-12 |
 | Aucun antivirus sur les téléversements | R-17 |
@@ -731,8 +817,10 @@ Seules les mesures constatées dans le code sont décrites comme existantes. Che
 | Limites de débit en mémoire, par instance | R-19 |
 | Secrets du profil `local` versionnés; `DevAuthGuard` ne bloque pas le profil `dev` | R-20 |
 | Aucun export structuré | R-46 |
-| Aucune alerte de sécurité (pics de refus, d'échecs de liens, de révélations) | R-47 |
+| Aucune alerte de sécurité (pics de refus, d'échecs de liens, de révélations); refus `NOT_STAFF` non journalisés; le journal peut être inondé de refus sur des chemins uniques (aucune limite de débit côté personnel) | R-47, R-10, R-18 |
 | Aucun test d'intrusion indépendant | R-48 |
+| Aucune sauvegarde, aucun test de restauration, aucune procédure de panne (r.2 art. 5) | R-57 |
+| Aucun registre art. 265 | R-51 |
 
 ---
 
@@ -754,6 +842,13 @@ Grille du guide de la CAI (utilisée **par analogie**, le guide portant sur A-2.
   phase, sauf acceptation écrite et motivée de la clinique (section 13). La clinique peut fixer un seuil plus strict.
 - « Niveau actuel » = avec les contrôles existants (code constaté ou conception de la spécification pour 1A-3).
   « Cible » = après les actions de la section 10.
+- **Qui note.** Les notes sont **proposées par le fournisseur**; la clinique les évalue et peut les changer (annexe
+  §11). Le fournisseur n'accepte aucun risque résiduel : partout où une ligne disait « accepté », elle dit désormais
+  « proposé à l'acceptation de la clinique ».
+- **Motif de P.** Pour la phase 0, chaque probabilité porte un motif d'une ligne (source de menace, exposition,
+  preuve existante). Aucune donnée d'incident propre au produit n'existe (aucun client) : les motifs reposent sur le
+  code constaté et sur des constats généraux non chiffrés ici. Pour les phases 1A-3, les probabilités portent sur la
+  conception et seront motivées à la revue du code livré (annexe E).
 
 Responsables : **F-ING** ingénierie du fournisseur · **F-EXP** exploitation du fournisseur · **F-DIR** direction du
 fournisseur · **CL-PR** personne responsable de la clinique · **CL-DIR** plus haute autorité de la clinique ·
@@ -764,43 +859,53 @@ l'activation de la phase.
 
 ### 9.2 Registre — phase 0 (existant) et transversal
 
-| ID | Source et scénario | Conséquence pour les personnes | Contrôles existants | P×G actuel | Actions | Cible | Resp. | Échéance |
-|---|---|---|---|---|---|---|---|---|
-| R-01 | **Attaquant ou initié** lisant la base, une sauvegarde ou une réponse `/medical` : 4 lettres + 2 chiffres du masque + date de naissance + sexe = NAM complet | Vol d'identité médicale, fraude RAMQ, couplage avec d'autres bases | NAM chiffré; révélation journalisée | 3×3 = **9 très élevé** | A-01 | 1×2 = 2 | F-ING | Prod |
-| R-02 | **Attaquant** (rançongiciel, identifiants d'hébergement volés) ou employé de l'hébergeur copie la base ou une sauvegarde : notes, documents, réponses, messages en clair | Divulgation massive de conditions de santé; chantage | Aucun dans le dépôt | 3×4 = **12 très élevé** | A-08, A-09, A-29 | 1×4 = 4 | F-EXP | Prod |
-| R-03 | **Lien transféré, intercepté ou retrouvé** (historique, téléphone partagé, journaux du proxy ou du CDN, capture d'écran) : le porteur répond à la place du patient et lit tout le fil | Divulgation de messages de santé à un proche ou un inconnu; réponses falsifiées qui faussent le suivi | 256 bits; 404 uniforme; `no-store`; `no-referrer`; durée bornée au suivi ou au rendez-vous; révocation par réémission | 3×3 = **9 très élevé** | A-06 | 2×2 = 4 | F-ING, F-EXP | Prod |
-| R-04 | **Mauvais destinataire** : courriel ou numéro mal saisi, numéro recyclé, adresse familiale partagée, lien collé dans le mauvais message (presse-papiers) | Un tiers apprend qu'une intervention a eu lieu et peut ouvrir le fil | Consentement vérifié à l'envoi; remise à « inconnu » après changement; aucun contenu clinique dans le message; prénom seulement | 3×3 = **9 très élevé** | A-17b, A-20, A-06; procédure de vérification des coordonnées (annexe) | 2×2 = 4 | F-ING, CL-ACC | Prod |
-| R-05 | **Membre du personnel curieux** ouvre le dossier d'un voisin, d'un collègue, d'une personnalité; la plupart des lectures ne laissent aucune trace | Atteinte à la vie privée, discrimination, perte de confiance dans les soins | Rôles; journal de la consultation du dossier et de la révélation du NAM | 3×3 = **9 très élevé** | A-02, A-23, A-24, A-07; engagements de confidentialité et formation (annexe) | 2×2 = 4 | F-ING, CL-PR | Prod |
-| R-06 | **Personnel imprudent ou compte compromis** exporte la liste complète des patients (`GET /api/patients` sans pagination ni journal ni limite) | Divulgation des coordonnées et dates de naissance de toute la clientèle | Authentification | 2×4 = **8 élevé** | A-03, A-05, A-02 | 1×4 = 4 | F-ING | Prod |
-| R-07 | **Attaquant** obtient un compte du personnel (hameçonnage, réutilisation de mot de passe); MFA non imposée par le produit; aucune déconnexion pour inactivité | Accès à tout le registre selon le rôle, y compris révélations de NAM | Rôles relus à chaque requête; désactivation immédiate | 3×4 = **12 très élevé** | A-04, A-05, A-27 | 1×4 = 4 | F-ING, F-EXP, CL-PR | Prod |
-| R-08 | **Personnel imprudent** : poste de l'accueil laissé ouvert, comptes partagés à l'accueil | Lecture par un patient ou un tiers; journal faux (mauvais auteur) | Aucun | 3×3 = **9 très élevé** | A-04; interdiction des comptes partagés (annexe) | 2×2 = 4 | F-ING, CL-DIR | Prod |
-| R-09 | **Appareil perdu ou volé** (portable ou téléphone d'un membre du personnel), avec documents téléchargés ou session ouverte | Divulgation des documents téléchargés; accès tant que la session vit | Aucun stockage de renseignement patient par notre code dans le navigateur; jeton en mémoire | 2×3 = **6 élevé** | A-04; chiffrement du disque, verrouillage, effacement à distance, gestion des téléchargements (annexe) | 1×3 = 3 | CL-DIR | Prod |
-| R-10 | **Initié ou attaquant** efface ou modifie des lignes du journal; motifs en texte libre contenant des renseignements | Abus impossible à prouver; renseignements de santé dans un journal largement conservé | Ajout seul au niveau applicatif | 2×3 = **6 élevé** | A-15 | 1×3 = 3 | F-ING | Prod |
-| R-11 | **Conservation illimitée par défaut**; dossiers complets, notes supprimées et antécédents supprimés jamais détruits; sauvegardes non alignées | Exposition qui grandit avec le temps; droits non respectés | Purge à double verrou pour 5 catégories | 4×2 = **8 élevé** | A-10, A-08; durées décidées par la clinique (annexe) | 1×3 = 3 | F-ING, CL-PR | Prod |
-| R-12 | **Compromission de la clé unique** `PHI_ENCRYPTION_KEY` (NAM, codes de lien, index 1A) sans rotation | Tous les NAM et tous les liens actifs exposés | Démarrage refusé sans clé; préfixe `v1:` | 2×4 = **8 élevé** | A-09 | 1×4 = 4 | F-ING, F-EXP | Prod |
-| R-13 | **Communication hors Québec** (Twilio : États-Unis; hébergeur, Auth0, relais SMTP non définis) sans analyse art. 78 ni entente reflétant ses résultats | Renseignements soumis à un régime juridique étranger sans protection adéquate démontrée | Contenu des messages limité (section 7.5) | **Inacceptable (non-conformité)** | A-08, A-13, A-14 | Conforme | F-DIR, CL-PR | Prod |
-| R-14 | **Aucun contrat art. 77** entre clinique et fournisseur | Contrat nul; aucune obligation d'aviser « sans retard », de restituer ni de détruire | Aucun | **Inacceptable (non-conformité)** | A-14 | Conforme | F-DIR, CL-DIR | Prod |
-| R-15 | **Défaillance du fournisseur** (faillite, départ du seul développeur, panne prolongée, perte de clé, rançongiciel) | Suivi postopératoire interrompu; données inaccessibles ou non restituées | Aucun export complet; aucune procédure | 2×4 = **8 élevé** | A-12, A-08, A-09 | 1×4 = 4 | F-DIR, F-EXP | Prod |
-| R-16 | **Sous-traitant d'envoi** compromis ou employé curieux lit les messages sortants (prénom, nom de la clinique, lien valide) | Ouverture du fil par un inconnu; déduction d'une intervention | Aucun nom de famille, date, type ni diagnostic dans les messages (test de liste blanche) | 2×3 = **6 élevé** | A-06, A-13 | 2×2 = 4 | F-ING, F-DIR | Prod |
-| R-17 | **Attaquant** téléverse ou fait téléverser un fichier piégé (PDF) | Compromission du poste du personnel puis du registre | Reconnaissance du type; `sandbox` au téléchargement | 2×3 = **6 élevé** | A-16 | 1×3 = 3 | F-ING | Prod |
-| R-18 | **Compte du personnel abusé** : révélations de NAM en rafale (aucune limite de débit côté personnel) | Collecte de NAM | Motif obligatoire; journal | 2×3 = **6 élevé** | A-05, A-24 | 1×3 = 3 | F-ING | Prod |
-| R-19 | **Limitation de débit** en mémoire par instance; proxys de confiance non configurés → tous les patients partagent une adresse | Patients bloqués (disponibilité) ou limites contournées | Avertissement au démarrage | 2×2 = **4 modéré** | A-21 | 1×2 = 2 | F-EXP | Prod |
-| R-20 | **Erreur d'exploitation** : profil `local`/`dev` avec secrets versionnés en production | Jetons forgeables, clé PHI publique | `DevAuthGuard` (bloque prod/staging/qa et un émetteur Auth0) | 1×4 = **4 modéré** | A-19 | 1×4 = 4 (accepté) | F-ING, F-EXP | Prod |
-| R-21 | **Injection de script** dans l'application web, aggravée par l'absence de CSP | Lecture de tout ce que la session du personnel voit | Échappement par défaut d'Angular; aucun script tiers | 1×4 = **4 modéré** | A-18 | 1×3 = 3 | F-ING, F-EXP | Prod |
-| R-22 | **Porteur du lien** voit le nom affiché du membre du personnel qui a écrit | Renseignement du personnel divulgué à un tiers qui détient le lien | Aucun | 2×1 = **2 très faible** | A-22 [PO] | 2×1 = 2 | F-ING | 1B |
-| R-23 | **Panne au milieu d'un envoi** : un message en double | Désagrément | Réservation atomique de la file | 2×1 = **2 très faible** | — (accepté) | 2 | — | — |
-| R-24 | **Erreur de dossier** : la réception choisit un homonyme ou crée un doublon (aucune détection aujourd'hui) | Renseignements d'un patient versés au dossier d'un autre; soins sur de mauvaises données | Aucun en phase 0 | 3×3 = **9 très élevé** | Phase 1A (candidats avec date de naissance, 409 `POSSIBLE_DUPLICATE` / `HEALTH_NUMBER_IN_USE`, annulation, journal) | 2×2 = 4 | F-ING | 1A |
-| R-25 | **Renseignement inexact** : questionnaire rempli par un aidant, seuils d'alerte non validés | Complication non détectée ou fausse alerte | Contenu marqué « espace réservé » | 2×4 = **8 élevé** | Validation clinique [CL]; mention « rempli par un proche » (1B) | 1×4 = 4 | CL-CL | Prod |
-| R-26 | **Contenu excessif** dans les messages libres et les notes (urgence écrite par message, renseignements sur des tiers) | Prise en charge tardive d'une urgence; renseignements de tiers conservés | Pied 911/811 dans les courriels | 3×2 = **6 élevé** | Avis à l'écran de message (texte [PO]); A-26 pour les mineurs | 2×2 = 4 | CL-PR, F-ING | Prod |
-| R-41 | **Mineur de 14 à 17 ans** : le courriel ou le téléphone au dossier est celui d'un parent; le lien, les rappels et le fil arrivent au parent (contraception, santé mentale, IVG) | Divulgation d'un soin confidentiel à un parent sans l'avis prévu à l'art. 24; risque pour la sécurité de l'adolescent | Aucun | 3×4 = **12 très élevé** | A-26; décision P4 [PO] | 1×4 = 4 | F-ING, CL-PR | Prod |
-| R-43 | **Litige familial** : un ex-conjoint appelle la réception pour « mettre à jour » le courriel ou le téléphone, ou partage l'adresse familiale; contacts d'urgence périmés | Redirection des liens et du fil vers un proche hostile | Changement de coordonnées → consentement remis à « inconnu » et envois annulés | 3×3 = **9 très élevé** | Procédure d'identification avant changement (annexe); phase 1B (proposition appliquée au comptoir seulement) | 2×3 = 6 | CL-ACC, CL-PR | Prod |
-| R-44 | **Fournisseur** : données de production utilisées en développement ou consultées au soutien sans trace | Divulgation hors de la clinique | Engagement [F]; données de démonstration synthétiques | 1×4 = **4 modéré** | A-28 | 1×3 = 3 | F-DIR | Prod |
-| R-45 | **Lectures par lien et échecs de lien non journalisés** | Le patient ne peut savoir qui a utilisé son lien; incident non détecté | Aucun | 3×2 = **6 élevé** | A-02, A-27 | 1×2 = 2 | F-ING | Prod |
-| R-46 | **Aucun export structuré** (art. 106 al. 2) | Droit à la portabilité non servi | Téléchargement document par document | **Inacceptable (non-conformité)** | A-11 | Conforme | F-ING | Prod |
-| R-47 | **Incident non détecté ou non déclaré** (aucune alerte de sécurité, aucune procédure écrite) | Personnes non avisées d'un risque de préjudice sérieux | Refus d'accès journalisés | 3×3 = **9 très élevé** | A-27; section 11; registre de la clinique | 2×2 = 4 | F-EXP, CL-PR | Prod |
-| R-48 | **Vulnérabilité inconnue** (aucun test d'intrusion, aucune analyse des dépendances) | Toute fuite décrite ci-dessus | Tests automatisés de sécurité et de matrice | 2×4 = **8 élevé** | A-29 | 2×3 = 6 (accepté jusqu'au test suivant) | F-DIR | Prod |
-| R-49 | **Clinique** : personnel non formé, sans engagement de confidentialité, sans revue annuelle (r.2 art. 1-2, 6-7) | Risques R-05, R-08, R-43 accrus | Aucun dans le produit | **Inacceptable (non-conformité, clinique)** | Annexe clinique, sections 3 et 10; A-24 | Conforme | CL-DIR | Prod |
-| R-50 | **Personnel imprudent** : écran de l'accueil visible depuis la salle d'attente, noms et heures lus à voix haute | Un patient apprend qui est soigné à la clinique | Aucun | 3×2 = **6 élevé** | Orientation de l'écran, filtre (annexe); écrans du comptoir minimaux (1A) | 2×2 = 4 | CL-ACC | Prod |
+| ID | Source et scénario | Conséquence pour les personnes | Contrôles existants | P×G actuel | Motif de P | Actions | Cible | Resp. | Échéance |
+|---|---|---|---|---|---|---|---|---|---|
+| R-01 | **Tout utilisateur `CLINICAL_READ`** (PHYSICIAN, NURSE, ADMIN) qui ouvre `/medical`, ou attaquant lisant la base ou une sauvegarde : 4 lettres + 2 chiffres du masque + date de naissance + sexe = NAM complet, en quelques secondes, sans révélation journalisée | Vol d'identité médicale, fraude RAMQ, couplage avec d'autres bases | NAM chiffré (**sans effet** sur le masque); révélation journalisée (contournée) | 4×3 = **12 très élevé** | Le masque est servi à chaque ouverture de dossier par un clinicien | A-01 | 1×2 = 2 | F-ING | Prod |
+| R-02 | **Attaquant** (rançongiciel, identifiants d'hébergement volés, injection SQL) ou employé de l'hébergeur copie la base ou une sauvegarde : notes, documents, réponses, messages en clair; l'application se connecte en superutilisateur, donc une injection SQL peut aller jusqu'à l'exécution de code sur l'hôte | Divulgation massive de conditions de santé; chantage | Aucun dans le dépôt | 3×4 = **12 très élevé** | Aucune mesure d'hébergement définie; superutilisateur par défaut; secteur de la santé ciblé (constat général) | A-08, A-09, A-29, A-52 | 1×4 = 4 | F-EXP | Prod |
+| R-03 | **Lien transféré, intercepté ou retrouvé** (historique, téléphone partagé, journaux du proxy ou du CDN, capture d'écran) : le porteur répond à la place du patient et lit tout le fil | Divulgation de messages de santé à un proche ou un inconnu; réponses falsifiées qui faussent le suivi | 256 bits; 404 uniforme; `no-store`; `no-referrer`; durée ≤ 31 jours pour un suivi (`@Max(30)` + 1 jour de grâce) ou bornée au rendez-vous; révocation par réémission | 3×3 = **9 très élevé** | Les liens transitent par des messageries et des téléphones partagés; codes dans les journaux d'infrastructure | A-06, A-44, A-51 | 2×2 = 4 | F-ING, F-EXP | Prod |
+| R-04 | **Mauvais destinataire** : courriel ou numéro mal saisi, numéro recyclé, adresse familiale partagée, lien collé dans le mauvais message (presse-papiers) | Un tiers apprend qu'une intervention a eu lieu et peut ouvrir le fil | Consentement vérifié à l'envoi; remise à « inconnu » après changement; aucun contenu clinique dans le message; prénom seulement | 3×3 = **9 très élevé** | Saisie manuelle des coordonnées; aucune détection de rebond | A-17b, A-20, A-06, A-44; procédure de vérification des coordonnées (annexe) | 2×2 = 4 | F-ING, CL-ACC | Prod |
+| R-05 | **Membre du personnel curieux** ouvre le dossier d'un voisin, d'un collègue, d'une personnalité | Atteinte à la vie privée, discrimination, perte de confiance dans les soins | Rôles; journal de `/medical` et de la révélation du NAM. **Ne laissent aucune trace** : la fiche `GET /api/patients/{id}` lue par un clinicien, les pages du fil avec `before`, la liste des patients et la plupart des lectures (§8.2). La revue annuelle (r.2 art. 6 par. 2° et art. 7) est **inapplicable** tant que A-02 n'est pas fait | 3×3 = **9 très élevé** | Scénario courant dans les incidents en santé (constat général); l'absence de trace ôte l'effet dissuasif | A-02, A-23, A-24, A-07; engagements de confidentialité et formation (annexe) | 2×2 = 4 | F-ING, CL-PR | Prod |
+| R-06 | **Personnel imprudent ou compte compromis** exporte la liste complète des patients (`GET /api/patients` sans pagination ni journal ni limite) | Divulgation des coordonnées, genre et adresse de toute la clientèle | Authentification | 2×4 = **8 élevé** | Un seul appel renvoie toute la clientèle | A-03, A-05, A-02 | 1×4 = 4 | F-ING | Prod |
+| R-07 | **Attaquant** obtient un compte du personnel (hameçonnage, réutilisation de mot de passe); MFA non imposée par le produit; la session Auth0 survit à la fermeture de l'onglet | Accès à tout le registre selon le rôle, y compris révélations de NAM | Rôles relus à chaque requête; désactivation immédiate | 3×4 = **12 très élevé** | Hameçonnage = vecteur le plus courant (constat général); rien n'impose la MFA | A-04, A-05, A-27 | 1×4 = 4 | F-ING, F-EXP, CL-PR | Prod |
+| R-08 | **Personnel imprudent** : poste de l'accueil laissé ouvert, comptes partagés à l'accueil; un rechargement rouvre la session | Lecture par un patient ou un tiers; journal faux (mauvais auteur) | **Aucun** (la session Auth0 persiste; fermer l'onglet n'est pas une déconnexion) | 3×3 = **9 très élevé** | Poste d'accueil partagé et interrompu (recherche sur l'accueil) | A-04; interdiction des comptes partagés (annexe) | 2×2 = 4 | F-ING, CL-DIR | Prod |
+| R-09 | **Appareil perdu ou volé** (portable ou téléphone d'un membre du personnel), avec documents téléchargés ou session ouverte | Divulgation des documents téléchargés; accès tant que la session Auth0 vit | Aucun stockage de renseignement patient par notre code dans le navigateur (mais la session Auth0 rouvre l'accès) | 2×3 = **6 élevé** | Appareils mobiles du personnel, sans gestion imposée | A-04; chiffrement du disque, verrouillage, effacement à distance, gestion des téléchargements (annexe) | 1×3 = 3 | CL-DIR | Prod |
+| R-10 | **Initié ou attaquant** efface ou modifie des lignes du journal (l'application se connecte en superutilisateur); journal inondé de refus sur des chemins uniques; motifs en texte libre contenant des renseignements | Abus impossible à prouver; renseignements de santé dans un journal largement conservé | Ajout seul au niveau applicatif seulement | 2×3 = **6 élevé** | Droits de base complets; aucune limite côté personnel | A-15, A-52, A-05 | 1×3 = 3 | F-ING | Prod |
+| R-11 | **Conservation illimitée par défaut**; dossiers complets, notes supprimées et antécédents supprimés jamais détruits; sauvegardes non alignées | Exposition qui grandit avec le temps; droits non respectés | Purge à double verrou pour 5 catégories | **Inacceptable (non-conformité, art. 16, 111; art. 159 par. 1)** | — | A-10, A-08; durées décidées par la clinique avec leur fondement (annexe §7) | Conforme | F-ING, CL-PR | Prod |
+| R-12 | **Compromission de la clé** `PHI_ENCRYPTION_KEY` (NAM, codes de lien, index 1A) sans rotation | Tous les NAM et tous les liens actifs de la clinique exposés | Démarrage refusé sans clé; préfixe `v1:`; une clé par clinique (§1.5) | 2×4 = **8 élevé** | Clé dans une variable d'environnement, aucune garde définie | A-09 | 1×4 = 4 | F-ING, F-EXP | Prod |
+| R-13 | **Communication ou conservation hors Québec** (hébergeur, relais SMTP, Twilio selon leur lieu réel, **à déclarer** par chacun) sans analyse art. 78 ni entente reflétant ses résultats. Auth0 relève de P-39.1 (§7.2) | Renseignements soumis à un régime juridique étranger sans protection adéquate démontrée | Contenu des messages limité (section 7.5) | **Inacceptable (non-conformité)** | — | A-08, A-13, A-14, A-50 | Conforme | F-DIR, CL-PR | Prod |
+| R-14 | **Aucun contrat art. 77** entre clinique et fournisseur | Contrat nul; aucune obligation d'aviser « sans retard », de restituer ni de détruire; infractions art. 159 par. 5 et 160 par. 5 en cas de manquement à une entente | Aucun | **Inacceptable (non-conformité)** | — | A-14 | Conforme | F-DIR, CL-DIR | Prod |
+| R-15 | **Défaillance du fournisseur unipersonnel** (aucun employé) : départ, maladie ou faillite du seul développeur, panne prolongée, perte de clé, rançongiciel | Suivi postopératoire interrompu; données inaccessibles ou non restituées | Aucun export complet; aucune procédure | 3×4 = **12 très élevé** | Une seule personne détient le code, l'exploitation et les clés | A-12, A-08, A-09, A-28 (garde de clé partagée avec la clinique, entiercement du dossier d'exploitation) | 1×4 = 4 | F-DIR, F-EXP | Prod |
+| R-16 | **Sous-traitant d'envoi** compromis ou employé curieux lit les messages sortants (prénom, nom de la clinique, lien valide); **attaquant réseau** qui retire STARTTLS (non exigé) et récolte les codes | Ouverture du fil par un inconnu; déduction d'une intervention | Aucun nom de famille, date, type ni diagnostic dans les messages (test de liste blanche); STARTTLS opportuniste | 2×3 = **6 élevé** | Le chemin SMTP n'exige pas TLS | A-06, A-13, A-46, A-55 | 2×2 = 4 | F-ING, F-DIR | Prod |
+| R-17 | **Attaquant** téléverse ou fait téléverser un fichier piégé (PDF) | Compromission du poste du personnel puis du registre | Reconnaissance du type; `sandbox` au téléchargement | 2×3 = **6 élevé** | Documents reçus de l'extérieur | A-16 | 1×3 = 3 | F-ING | Prod |
+| R-18 | **Compte du personnel abusé** : révélations de NAM en rafale (aucune limite de débit côté personnel) | Collecte de NAM | Motif obligatoire; journal | 2×3 = **6 élevé** | Aucune limite | A-05, A-24 | 1×3 = 3 | F-ING | Prod |
+| R-19 | **Limitation de débit** en mémoire par instance; proxys de confiance non configurés → tous les patients partagent une adresse | Patients bloqués (disponibilité) ou limites contournées | Avertissement au démarrage | 2×2 = **4 modéré** | Configuration de déploiement non définie | A-21 | 1×2 = 2 | F-EXP | Prod |
+| R-20 | **Erreur d'exploitation** : profil `local`/`dev` avec secrets versionnés en production; liaison au bouclage remplacée par `SERVER_ADDRESS`; `/dev/token?sub=` émet un jeton pour **n'importe quel** sujet, y compris un vrai membre du personnel | Jetons forgeables, clé PHI publique | `DevAuthGuard` (bloque prod/staging/qa et un émetteur Auth0; ne bloque pas `dev`, ne vérifie pas l'adresse) | 1×4 = **4 modéré** | Exige une erreur de configuration | A-19 | 1×4 = 4 — **proposé à l'acceptation de la clinique** (annexe §11) | F-ING, F-EXP | Prod |
+| R-21 | **Injection de script** dans l'application web, aggravée par l'absence de CSP | Lecture de tout ce que la session du personnel voit | Échappement par défaut d'Angular; aucun script tiers | 1×4 = **4 modéré** | Angular échappe par défaut | A-18 | 1×3 = 3 | F-ING, F-EXP | Prod |
+| R-22 | **Porteur du lien** voit le nom affiché du membre du personnel qui a écrit | Renseignement du personnel divulgué à un tiers qui détient le lien | Aucun | 2×1 = **2 très faible** | Tout porteur voit le fil | A-22 [PO] | 2×1 = 2 | F-ING | 1B |
+| R-23 | **Panne au milieu d'un envoi** : un message en double | Désagrément | Réservation atomique de la file | 2×1 = **2 très faible** | Panne rare | — | 2 — **proposé à l'acceptation de la clinique** (annexe §11) | — | — |
+| R-24 | **Erreur de dossier** : la réception choisit un homonyme ou crée un doublon (aucune détection aujourd'hui) | Renseignements d'un patient versés au dossier d'un autre; **soins donnés sur les données d'un autre patient** | Aucun en phase 0 | 3×4 = **12 très élevé** | Aucune détection de doublon; homonymes courants | Phase 1A (candidats avec date de naissance, 409 `POSSIBLE_DUPLICATE` / `HEALTH_NUMBER_IN_USE`, annulation, journal); mesure en clinique pilote | 2×4 = 8 jusqu'à mesure en clinique pilote | F-ING | 1A |
+| R-25 | **Contenu clinique non validé** : questionnaires et seuils d'alerte « espace réservé » actifs sur de vrais patients; questionnaire rempli par un aidant | Complication non détectée ou fausse alerte | Contenu marqué « espace réservé » — une étiquette, pas une mesure | **Inacceptable (non validé)** | — | A-53 (aucun questionnaire ni seuil actif en production sans validation [CL] signée et versionnée); mention « rempli par un proche » (1B) | Conforme | CL-CL, F-ING | Prod |
+| R-26 | **Contenu excessif** dans les messages libres et les notes (urgence écrite par message, renseignements sur des tiers) | Prise en charge tardive d'une urgence; renseignements de tiers conservés | Pied 911/811 dans les courriels | 3×2 = **6 élevé** | Texte libre ouvert au patient | Avis à l'écran de message (texte [PO]); A-26 pour les mineurs | 2×2 = 4 | CL-PR, F-ING | Prod |
+| R-27 | **Membre du personnel, réception comprise**, qui ouvre un lien qu'il a émis ou copié (le code est remis en clair à tout rôle `APPOINTMENT_WRITE` et affiché avec un bouton Copier) | Lecture de tout le fil clinique **sans `CLINICAL_READ` et sans trace**; réponses de suivi, réponses préalables et messages **falsifiés au nom du patient**, qui changent les alertes (sécurité) | Aucun : les lectures par lien ne sont pas journalisées; les actions sont journalisées `patient:link:{id}`, indiscernables du patient | 3×3 = **9 très élevé** | Le code est affiché à chaque création de rendez-vous; l'ouvrir est un clic | A-44, A-02 | 1×2 = 2 | F-ING | Prod |
+| R-28 | **Configuration d'envoi par défaut en production** (`EMAIL_PROVIDER` / `SMS_PROVIDER` = `log`) : les envois sont marqués « envoyé » sans rien envoyer | Suivis postopératoires manqués; le personnel croit le patient joint (sécurité) | `NotificationConfigGuard` vérifie seulement les fournisseurs réels | 2×4 = **8 élevé** | Valeur par défaut silencieuse; oubli de variable au déploiement plausible | A-49 | 1×4 = 4 | F-ING, F-EXP | Prod |
+| R-29 | **Passerelles de sécurité des messageries et robots d'aperçu** qui ouvrent le lien et exécutent la page (le fil est chargé dès l'ouverture) | Un tiers absent de la liste des sous-traitants, peut-être hors Québec, reçoit le questionnaire (qui révèle la spécialité) et tout le fil | `no-store`; aucun nom de patient renvoyé | 3×2 = **6 élevé** | L'analyse des liens est courante dans les messageries d'entreprise (constat général) | A-51 | 2×2 = 4 | F-ING | Prod |
+| R-41 | **Mineur de 14 à 17 ans** : le courriel ou le téléphone au dossier est celui d'un parent; le lien, les rappels et le fil arrivent au parent (contraception, santé mentale, IVG); un consentement aux envois donné par le parent est **sans effet** (art. 6 al. 4); rappels de rendez-vous sur un téléphone familial partagé; **passage des 14 ans** : la coordonnée du parent d'un moins de 14 ans reste au dossier après l'anniversaire | Divulgation d'un soin confidentiel à un parent sans l'avis prévu à l'art. 24; risque pour la sécurité de l'adolescent | Aucun | 3×4 = **12 très élevé** | Aucun champ ne dit à qui appartient la coordonnée | A-26; décision P4 [PO] | 2×4 = 8 — **acceptation écrite requise** (annexe §11) | F-ING, CL-PR | Prod |
+| R-43 | **Litige familial ou personnel mal intentionné** : un ex-conjoint appelle la réception pour « mettre à jour » le courriel ou le téléphone, ou partage l'adresse familiale; ou un membre `PATIENT_WRITE` change la coordonnée, **rétablit aussitôt le consentement** (`PUT …/contact-preferences`; en spéc. r3, `PUT …/contact-consent` en un clic) puis envoie le lien : trois appels | Redirection des liens et de tout le fil vers un proche hostile | Changement de coordonnée → consentement remis à « inconnu » et envois annulés — **ralentisseur seulement**, non compté comme contrôle | 3×4 = **12 très élevé** | Trois appels suffisent; aucune vérification ni avis à l'ancienne coordonnée | **A-45**; procédure d'identification avant changement (annexe); phase 1B (proposition appliquée au comptoir seulement) | 2×3 = 6. **Non acceptable comme risque résiduel tant que A-45 n'est pas fait** | F-ING, CL-ACC, CL-PR | Prod |
+| R-44 | **Fournisseur unipersonnel** : accès à la production, à la clé et aux sauvegardes sans journal ni séparation des tâches; données de production utilisées en développement ou collées dans un assistant d'IA ou un autre outil tiers (communication, possiblement hors Québec) | Divulgation hors de la clinique | Engagement [F]; données de démonstration synthétiques | 2×4 = **8 élevé** | Une seule personne, aucun accès journalisé (A-28 non fait) | A-28 | 1×3 = 3 | F-DIR | Prod |
+| R-45 | **Lectures par lien et échecs de lien non journalisés** | Le patient ne peut savoir qui a utilisé son lien; incident non détecté | Aucun | 3×2 = **6 élevé** | Aucune ligne écrite | A-02, A-27 | 1×2 = 2 | F-ING | Prod |
+| R-46 | **Aucun export structuré** (art. 106 al. 2) | Droit à la portabilité non servi | Téléchargement document par document | **Inacceptable (non-conformité)** | — | A-11 | Conforme | F-ING | Prod |
+| R-47 | **Incident non détecté ou non déclaré** (aucune alerte de sécurité, aucune procédure écrite); un ex-employé désactivé ou une connexion non liée sonde l'API sans trace | Personnes non avisées d'un risque de préjudice sérieux | Refus d'accès des membres **actifs** journalisés, limités en mémoire par instance; refus `NOT_STAFF` non journalisés | 3×3 = **9 très élevé** | Aucune alerte; un des chemins de refus n'écrit rien | A-27; section 11; registre de la clinique | 2×2 = 4 | F-EXP, CL-PR | Prod |
+| R-48 | **Vulnérabilité connue ou inconnue** : Spring Boot 3.2.3 (février 2024), ligne hors support libre selon le calendrier public de Spring [I, non relu pour ce document]; démarreur SOAP inutilisé; aucun test d'intrusion ni analyse des dépendances | Toute fuite décrite ci-dessus | Tests automatisés de sécurité et de matrice | 3×4 = **12 très élevé** | Dépendances non corrigées depuis 02-2024 | A-47, A-29 | 2×3 = 6 — **proposé à l'acceptation de la clinique** jusqu'au test suivant (annexe §11) | F-DIR, F-ING | Prod |
+| R-49 | **Clinique** : personnel non formé, sans engagement de confidentialité, sans revue annuelle (r.2 art. 1-2, 6-7) | Risques R-05, R-08, R-43 accrus | Aucun dans le produit | **Inacceptable (non-conformité, clinique)** | — | Annexe clinique, sections 3 et 10; A-24 | Conforme | CL-DIR | Prod |
+| R-50 | **Personnel imprudent** : écran de l'accueil visible depuis la salle d'attente, noms et heures lus à voix haute | Un patient apprend qui est soigné à la clinique | Aucun | 3×2 = **6 élevé** | Disposition courante des comptoirs | Orientation de l'écran, filtre (annexe); écrans du comptoir minimaux (1A) | 2×2 = 4 | CL-ACC | Prod |
+| R-51 | **Registre art. 265 absent** : aucune inscription des communications (exports, documents transmis, délégués); le droit de l'art. 18 ne peut pas être servi | Le patient ne peut pas savoir à qui ses renseignements ont été communiqués | Aucun | **Inacceptable (non-conformité, art. 265, 18)** | — | A-25; lieu et responsable du registre (annexe §10) | Conforme | F-ING, CL-PR | Prod |
+| R-52 | **Collecte non nécessaire** (art. 13) : genre en texte libre, adresse, courriel et téléphone obligatoires dans le formulaire | Renseignements recueillis sans finalité; infraction art. 160 par. 2 | Aucun | **Inacceptable (non-conformité)** | — | A-17 | Conforme | F-ING, CL-PR | Prod |
+| R-53 | **Restriction art. 7 impossible à appliquer** (aucune restriction par patient; personne désignée r.2 art. 4 non prévue) | La personne ne peut pas empêcher un intervenant donné de voir son dossier | Aucun | **Inacceptable (non-conformité)** | — | A-07; personne désignée et procédure (annexe §1, §10) | Conforme | F-ING, CL-PR | Prod |
+| R-54 | **Collecte par lien sans avis de l'art. 14** (réponses et messages en phase 0) | La personne ne sait ni qui recueille, ni pourquoi, ni combien de temps, ni qu'elle peut refuser | Aucun | **Inacceptable (non-conformité)** | — | A-54; avis papier au congé (annexe §6.1) | Conforme | F-ING, CL-PR | Prod |
+| R-56 | **Corps des textos et courriels conservés chez le sous-traitant**, possiblement hors Québec : lien valide, et **réponses du patient par texto** (symptômes) que le produit ne traite pas | Renseignements de santé conservés hors du contrôle de la clinique, au-delà de la durée du lien, contraire à l'art. 77 3° f) en fin de contrat | Contenu sortant limité (§7.5) | 3×3 = **9 très élevé** | Les fournisseurs conservent les corps par défaut; les patients répondent aux textos | A-55, A-20, A-13, A-14 | 2×2 = 4 | F-EXP, F-ING, F-DIR | Prod |
+| R-57 | **Indisponibilité** (panne, rançongiciel, perte de la base) sans sauvegarde testée ni procédure de repli (r.2 art. 5) | **Alertes de suivi non vues**, complication non détectée pendant la panne (sécurité) | Aucun | 2×4 = **8 élevé** | Aucune sauvegarde ni restauration définie | A-08 (RTO/RPO, restauration testée); procédure papier de repli (annexe §10) | 1×4 = 4 | F-EXP, CL-CL | Prod |
+| R-58 | **Copies locales** : documents téléchargés, visionneuse PDF du navigateur, files d'impression sur les postes de la clinique | Copies de renseignements de santé hors du produit, oubliées, volées ou imprimées au mauvais endroit | `Content-Disposition: attachment`; `no-store` | 3×3 = **9 très élevé** | Tout document consulté est téléchargé | Mesures de l'annexe §9; A-16, A-18 | 2×2 = 4 | CL-DIR | Prod |
 
 ### 9.3 Registre — phase 1A (accueil et carte)
 
@@ -810,7 +915,7 @@ l'activation de la phase.
 | R-61 | **Plus de personnes manipulent le NAM** (réception) et le NAM est recueilli pour des soins non assurés | Collecte non nécessaire (art. 13) | NAM facultatif; jamais affiché à la réception, même masqué | 3×2 = **6 élevé** | Décisions Q1 et P1 | 2×2 = 4 | CL-PR | 1A |
 | R-62 | **NAM tapé au mauvais endroit** (barre de recherche → `?q=` dans l'URL, journaux, historique), mal lu (Verr. Maj, disposition du clavier) | NAM dans des journaux d'infrastructure ou l'historique | Champ dédié; `POST`; boîte vidée à l'envoi; page patients n'écrit jamais un terme en forme de NAM dans `?q=`; normalisation | 2×3 = **6 élevé** | A-40; essai avec de vraies cartes (Q6) | 1×3 = 3 | F-ING | 1A |
 | R-63 | **Lecteur** qui envoie plus que le NAM (noms, date de naissance du code 2D) | Collecte excessive | Seule la première sous-chaîne au format NAM est gardée en mémoire; le reste est jeté; aucun analyseur | 1×2 = **2 très faible** | A-40 | 2 | F-ING | 1A |
-| R-65 | **Lien de rendez-vous** valide jusqu'à la fin de la journée (au lieu de l'heure du début) | Fenêtre d'exposition légèrement plus longue (R-03) | Bornée à la journée; statuts fermés y mettent fin | 2×2 = **4 modéré** | — (accepté) | 4 | CL-PR | 1A |
+| R-65 | **Lien de rendez-vous** valide jusqu'à la fin de la journée (au lieu de l'heure du début) | Fenêtre d'exposition légèrement plus longue (R-03) | Bornée à la journée; statuts fermés y mettent fin | 2×2 = **4 modéré** | — | 4 — **proposé à l'acceptation de la clinique** (annexe §11) | CL-PR | 1A |
 | R-67 | **Index dérivé de la même clé** que le NAM | Aucun ajout pour qui a la clé; reconstruction par énumération impossible sans la clé | HMAC à clé; non unique; reconstructible | 1×3 = **3 modéré** | A-09 (clé d'index distincte en option, Q4) | 3 | F-ING | 1A |
 
 ### 9.4 Registre — phase 1B (préparer ma visite)
@@ -818,11 +923,11 @@ l'activation de la phase.
 | ID | Source et scénario | Conséquence | Contrôles prévus | P×G | Actions | Cible | Resp. | Échéance |
 |---|---|---|---|---|---|---|---|---|
 | R-70 | **Proche qui connaît la date de naissance** et détient le lien passe l'étape d'identité : voit les coordonnées masquées, change la langue, le canal, **retire le consentement**, propose des coordonnées | Le patient cesse de recevoir ses liens; fausse proposition | Valeurs masquées seulement; propositions appliquées par le personnel au comptoir; 5 essais; journal par étape | 3×2 = **6 élevé** | A-41 (avis au patient lors d'un retrait de consentement fait par lien [PO]) | 2×2 = 4 | F-ING, CL-PR | 1B |
-| R-71 | **Quiconque détient le lien** verrouille l'étape d'identité par 5 erreurs | Désagrément (le comptoir prend le relais) | Verrou limité aux étapes de préparation; questionnaire et messages fonctionnent | 2×1 = **2 très faible** | — | 2 | — | 1B |
-| R-72 | **Avis ou consentement non validé** publié | Collecte non conforme à l'art. 14 | Étape masquée tant que la clinique n'a pas saisi un texte et une version | Inacceptable si activé sans texte validé; **très faible** avec le contrôle | Texte validé [PO] | Conforme | CL-PR | 1B |
+| R-71 | **Quiconque détient le lien** verrouille l'étape d'identité par 5 erreurs | Désagrément (le comptoir prend le relais) | Verrou limité aux étapes de préparation; questionnaire et messages fonctionnent | 2×1 = **2 très faible** | — | 2 — **proposé à l'acceptation de la clinique** (annexe §11) | CL-PR | 1B |
+| R-72 | **Avis ou consentement non validé** publié | Collecte non conforme à l'art. 14 ou consentement sans effet (art. 6) | Étape masquée tant que la clinique n'a pas saisi un texte et une version | Inacceptable si activé sans texte validé; **très faible** avec le contrôle | Texte validé [PO]; A-41 | Conforme | CL-PR | 1B |
 | R-73 | **Mode aidant** : un tiers non vérifié remplit et lit | Inexactitude (R-25); renseignements vus par l'aidant | Déclaré, conservé, affiché au comptoir | 3×2 = **6 élevé** | Libellé [PO] | 2×2 = 4 | CL-PR | 1B |
 | R-74 | **Adresse partagée de la salle d'attente** ou proxys non configurés | Blocage des patients | 120/min/IP; échecs d'identité ne chargent pas le compteur d'échecs; **proxys de confiance obligatoires** avant activation | 2×2 = **4 modéré** | A-21, A-41 | 1×2 = 2 | F-EXP | 1B |
-| R-75 | **Second rappel** (`PREVISIT_NUDGE`) | Plus de messages, donc plus de risque R-04 | Plafond de 4 automatiques/jour; heures calmes; non envoyé si préparé | 2×2 = **4 modéré** | — | 4 | — | 1B |
+| R-75 | **Second rappel** (`PREVISIT_NUDGE`) | Plus de messages, donc plus de risque R-04 et R-56 | Plafond de 4 automatiques/jour; heures calmes; non envoyé si préparé | 2×2 = **4 modéré** | — | 4 — **proposé à l'acceptation de la clinique** (annexe §11) | CL-PR | 1B |
 
 ### 9.5 Registre — phase 2 (Mon dossier)
 
@@ -851,10 +956,25 @@ l'activation de la phase.
 
 ### 9.7 Réévaluation de la nécessité et de la proportionnalité après atténuation
 
-Avec les actions de la section 10 faites, chaque élément de la section 4 reste nécessaire et proportionné, **sauf** :
-le masque en clair du NAM (à supprimer, A-01), les champs sexe/genre et adresse (finalité à démontrer, A-17), la
-conservation illimitée (à remplacer par des durées décidées, A-10). Les phases 2 et 3 restent proportionnées
-seulement si les interrupteurs restent désactivés jusqu'aux décisions de la personne responsable.
+Proposition du fournisseur, élément par élément; la conclusion appartient à la personne responsable (CL-PR).
+
+| Élément (§4.1) | Risques résiduels liés | Proposition du fournisseur après actions | Conclusion (CL-PR) |
+|---|---|---|---|
+| Prénom, nom | R-04, R-24, R-50 | Nécessaire et proportionné | ____ |
+| Date de naissance (a) et (b) | R-01, R-06 | Proportionnée une fois A-01 et A-03 faits | ____ |
+| Date de naissance (c), facteur public 1B | R-70 | Proportionnée seulement si ce qu'elle ouvre reste masqué | ____ |
+| Courriel, téléphone | R-04, R-41, R-43, R-56 | Proportionnés **seulement** facultatifs (A-17), avec A-26 et A-45 | ____ |
+| Sexe/genre, adresse | R-52 | **Non démontrés** : facultatifs et masquables, ou non recueillis | ____ |
+| NAM et son index | R-01, R-12, R-60, R-61 | **Seulement** si P1 démontre la nécessité; masque supprimé (A-01) | ____ |
+| Échéance de carte | — | Proportionnée, facultative | ____ |
+| Antécédents | R-02, R-05 | À décider [CL] | ____ |
+| Réponses quotidiennes et préalables, alertes | R-02, R-05, R-25, R-27 | Proportionnées si contenu validé (A-53) et A-44 fait | ____ |
+| Messages libres | R-03, R-26, R-27, R-29, R-56 | Proportionnés avec A-44, A-51, A-55 et l'avis à l'écran | ____ |
+| Contacts d'urgence | R-05 | À examiner par la clinique | ____ |
+| Documents | R-02, R-17, R-58 | À décider par type [CL] | ____ |
+| Journal d'accès | R-10 | Nécessaire (mesure de sécurité) | ____ |
+| Conservation | R-11 | Non conforme tant que A-10 n'est pas fait | ____ |
+| Phases 2 et 3 | R-80 à R-96 | Proportionnées seulement si les interrupteurs restent désactivés jusqu'aux décisions de la personne responsable | ____ |
 
 ---
 
@@ -865,43 +985,55 @@ détaillée pour l'équipe de développement est dans `README.md` (« Engineerin
 
 | ID | Action | Risques | Gravité | Resp. | Échéance |
 |---|---|---|---|---|---|
-| A-01 | Supprimer le masque en clair du NAM (nouvelle migration qui vide la colonne; ne plus renvoyer le masque dans `/medical`; afficher « NAM au dossier »; masque calculé seulement dans la révélation journalisée) | R-01 | Critique | F-ING | Prod |
-| A-02 | Journaliser toutes les lectures de renseignements d'un patient (liste en 8.2), y compris par lien et les échecs, avec rôle | R-05, R-45, R-85 | Critique | F-ING | Prod |
+| A-01 | Supprimer le masque en clair du NAM (nouvelle migration qui vide la colonne; ne plus renvoyer de masque dans `/medical`; afficher « NAM au dossier »; masque calculé seulement dans la révélation journalisée). Le masque raccourci de la spéc. r3 (`•••• •••• ••12`) **ne suffit pas** : il garde les 2 caractères qui manquent | R-01 | Critique | F-ING | Prod |
+| A-02 | Journaliser toutes les lectures de renseignements d'un patient (liste en 8.2), **quel que soit le rôle** (dont `GET /api/patients/{id}` par un clinicien) et **chaque page du fil** (avec ou sans curseur), y compris par lien et les échecs, avec rôle | R-05, R-27, R-45, R-85 | Critique | F-ING | Prod |
 | A-03 | Pagination et recherche côté serveur de la liste des patients; données minimales par ligne; journal par patient listé | R-06 | Élevée | F-ING | Prod |
-| A-04 | MFA imposée (locataire Auth0 + vérification `amr` par l'API), durée de jeton courte, verrouillage pour inactivité dans l'application web | R-07, R-08, R-09 | Critique | F-ING, F-EXP | Prod |
-| A-05 | Limites de débit et détection d'anomalies côté personnel (révélation du NAM, lectures massives) | R-06, R-18 | Élevée | F-ING | Prod |
-| A-06 | Durcissement des liens : retrait des codes des journaux d'infrastructure, révocation sans réémission, durée de vie plafonnée, décision sur la portée du fil | R-03, R-04, R-16 | Élevée | F-ING, F-EXP | Prod |
-| A-07 | Option de restriction par équipe soignante, avec accès d'urgence motivé et journalisé | R-05 | Moyenne | F-ING | 2 |
-| A-08 | Référentiel de déploiement : région au Québec (sauvegardes comprises), chiffrement au repos, TLS vérifié vers la base, durée des sauvegardes, test de restauration | R-02, R-11, R-13, R-15 | Critique | F-EXP | Prod |
-| A-09 | Gestion de clé : gestionnaire de secrets, identifiant de clé, rotation et rechiffrement, procédure écrite | R-02, R-12, R-15 | Élevée | F-ING, F-EXP | Prod |
-| A-10 | Rétention complète : purge des éléments supprimés logiquement, des rendez-vous, réponses préalables et liens; destruction d'un dossier complet avec attestation | R-11 | Élevée | F-ING | Prod |
+| A-04 | Session du personnel : (a) après la période d'inactivité, **déconnexion Auth0 complète** (fin de la session du locataire) ou réauthentification exigée (`max_age` / `prompt=login`, vérification de `auth_time` par l'API), session d'inactivité Auth0 réglée à la même valeur; (b) MFA : une Action Auth0 post-connexion copie `amr` dans le jeton d'accès, l'API exige `mfa` (`MFA_REQUIRED`), test qu'une connexion sans MFA est refusée; (c) durée de jeton courte | R-07, R-08, R-09 | Critique | F-ING, F-EXP | Prod |
+| A-05 | Limites de débit et détection d'anomalies côté personnel (révélation du NAM, lectures massives, **requêtes refusées**) | R-06, R-10, R-18 | Élevée | F-ING | Prod |
+| A-06 | Durcissement des liens : retrait des codes des journaux d'infrastructure, révocation sans réémission, révocation de tous les liens d'un patient; durée de vie déjà plafonnée à ≤ 31 jours pour un suivi (à garder) | R-03, R-04, R-16 | Élevée | F-ING, F-EXP | Prod |
+| A-07 | **Restriction art. 7** par patient : par membre du personnel ou catégorie d'intervenants, sur un ou plusieurs renseignements; dérogation seulement au titre de l'art. 7 al. 2, motivée et journalisée; conservation qui respecte la restriction (r.2 art. 11); option d'équipe soignante avec accès d'urgence | R-05, R-53 | Critique | F-ING | Prod |
+| A-08 | Référentiel de déploiement : région au Québec (sauvegardes comprises), chiffrement au repos, TLS vérifié vers la base, durée des sauvegardes alignée, test de restauration, **RTO/RPO** écrits; aucun nom d'utilisateur de base par défaut (A-52) | R-02, R-11, R-13, R-15, R-57 | Critique | F-EXP | Prod |
+| A-09 | Gestion de clé : gestionnaire de secrets, une clé par clinique, identifiant de clé, rotation et rechiffrement, procédure écrite | R-02, R-12, R-15 | Élevée | F-ING, F-EXP | Prod |
+| A-10 | Rétention complète : purge des éléments supprimés logiquement, des rendez-vous, réponses préalables et liens; destruction d'un dossier complet avec attestation (art. 16, 111; r.2 art. 12-14) | R-11 | **Critique** | F-ING | Prod |
 | A-11 | Export structuré par patient (FHIR R4 + PDF) déclenché par le personnel | R-46 | Critique | F-ING | Prod |
-| A-12 | Export complet de la clinique et destruction attestée en fin de contrat; plan de sortie | R-15 | Élevée | F-ING, F-DIR | Prod |
-| A-13 | Analyse art. 78 et 45 par sous-traitant (projet pour la clinique) | R-13, R-16 | Critique | F-DIR | Prod |
-| A-14 | Modèle de contrat art. 77 avec toutes les clauses obligatoires et la liste des sous-traitants | R-13, R-14 | Critique | F-DIR | Prod |
-| A-15 | Journal infalsifiable : droits de base séparés, déclencheur, chaîne de hachage ou copie externe; motifs en liste fermée | R-10 | Élevée | F-ING | Prod |
-| A-16 | Analyse antivirus des téléversements | R-17 | Moyenne | F-ING | Prod |
-| A-17 | Sexe/genre et adresse facultatifs (D11), finalité à décider [PO] | §4 | Moyenne | F-ING | 1A |
+| A-12 | Export complet de la clinique **à chaque demande** et en fin de contrat (art. 77 3° e), destruction attestée de l'instance, de la base, de la clé et des sauvegardes (3° f); plan de sortie; entiercement du dossier d'exploitation | R-15 | Élevée | F-ING, F-DIR | Prod |
+| A-13 | Analyse art. 78 et 45 par sous-traitant (projet pour la clinique), avec pour chacun : contrat, entente de traitement, région, ses sous-traitants, conservation des corps de message et des journaux, accès gouvernemental; pièces jointes | R-13, R-16, R-56 | Critique | F-DIR | Prod |
+| A-14 | Modèle de contrat art. 77 citant mot pour mot les obligations 1°, 2° a-c, 3° a-f et le dernier alinéa; liste des sous-traitants; **registre des engagements de confidentialité transmis à la clinique**; interdiction d'utiliser les données pour le développement ou dans un outil tiers ou d'IA | R-13, R-14, R-44 | Critique | F-DIR | Prod |
+| A-15 | Journal infalsifiable : droits de base séparés, déclencheur, chaîne de hachage ou copie externe; motifs en liste fermée (dépend de A-52) | R-10 | Élevée | F-ING | Prod |
+| A-16 | Analyse antivirus des téléversements | R-17, R-58 | Moyenne | F-ING | Prod |
+| A-17 | Genre, adresse, courriel et téléphone **facultatifs** dès la production; interrupteur de la clinique pour masquer genre et adresse; finalité à décider [PO] | R-52 | **Critique** | F-ING | Prod |
 | A-17b | Libellés de messages neutres en option (« votre suivi » sans « intervention »), décision [PO] | R-04 | Moyenne | F-ING | Prod |
-| A-18 | CSP, HSTS et en-têtes de sécurité pour l'application web | R-21 | Moyenne | F-EXP | Prod |
-| A-19 | Durcir `DevAuthGuard` (bloquer `dev`, exiger l'adresse de bouclage) et contrôle d'intégration continue sur les profils | R-20 | Faible | F-ING | Prod |
-| A-20 | Traitement des STOP et des rebonds (détection d'un mauvais destinataire) | R-04 | Moyenne | F-ING | Prod |
+| A-18 | CSP, HSTS et en-têtes de sécurité pour l'application web | R-21, R-58 | Moyenne | F-EXP | Prod |
+| A-19 | Durcir `DevAuthGuard` (bloquer `dev`, exiger l'adresse de bouclage à l'exécution, refuser `?sub=` d'un sujet réel hors graines) et contrôle d'intégration continue sur les profils | R-20 | **Moyenne** | F-ING | Prod |
+| A-20 | Traitement des STOP et des rebonds (détection d'un mauvais destinataire); **réception des textos entrants** avec réponse automatique « ne répondez pas par texto; en cas d'urgence, 911 ou 811 » | R-04, R-56 | Moyenne | F-ING | Prod |
 | A-21 | Limitation de débit partagée entre instances; démarrage refusé en production derrière un proxy sans proxys de confiance | R-19, R-74 | Faible | F-ING | 1B |
-| A-22 | Ne plus montrer le nom du personnel au porteur du lien (ou rôle seulement), décision [PO] | R-22 | Faible | F-ING | 1B |
-| A-23 | Rôle de vérificateur en lecture du journal, attribuable à la personne responsable sans droits d'administration | R-05 | Moyenne | F-ING | Prod |
-| A-24 | Rapport annuel des accès (r.2 art. 6-7) : accès par personne, révélations, recherches par NAM, doublons forcés | R-05, R-18, R-60 | Moyenne | F-ING | Prod |
-| A-25 | Aide au registre des communications (art. 265) : enregistrement des communications à l'extérieur (exports, documents transmis) | §5.1 | Moyenne | F-ING | 2 |
-| A-26 | Protections des 14-17 ans : âge calculé, avertissement si la coordonnée au dossier peut être celle d'un parent, champ « titulaire de la coordonnée », pas d'envoi automatique sans confirmation | R-41 | Élevée | F-ING, CL-PR | Prod |
-| A-27 | Alertes de sécurité (pics de refus, d'échecs de liens, de 429, de révélations) et procédure d'incident écrite | R-07, R-45, R-47 | Élevée | F-EXP | Prod |
-| A-28 | Règle « aucune donnée de production en développement ou en test »; accès de soutien nominatif et journalisé | R-44 | Moyenne | F-DIR, F-EXP | Prod |
+| A-22 | Ne plus montrer le nom du personnel au porteur du lien (ou rôle seulement), décision [PO]; corriger les commentaires de `PublicMessageService` et de `AccessLinkService` (« never stored » est faux) | R-22 | Faible | F-ING | 1B |
+| A-23 | Rôle de vérificateur en lecture du journal, attribuable à la personne responsable sans droits d'administration | R-05 | **Élevée** | F-ING | Prod |
+| A-24 | Rapport annuel des accès (r.2 art. 6-7) : accès par personne, révélations, recherches par NAM, doublons forcés, refus — **dépend de A-02** (sans journal complet, la revue est inapplicable) | R-05, R-18, R-60 | Moyenne | F-ING | Prod |
+| A-25 | **Registre art. 265** : inscription de toute communication à l'extérieur faite par le produit (exports, documents transmis, accès de délégués) avec nature, destinataire, finalité et justification; liste et CSV pour la personne responsable; consultation par la personne concernée (art. 18) | R-51 | **Critique** | F-ING | **Prod** |
+| A-26 | Protections des 14-17 ans : âge calculé; champ « titulaire de la coordonnée »; `consent_given_by` (patient, parent, autre) avec blocage d'un consentement de parent pour un 14-17 ans (art. 6 al. 4); pas d'envoi automatique sans confirmation; **transition des 14 ans pour les coordonnées de phase 0** (et pas seulement pour les délégations de phase 3) | R-41 | Élevée | F-ING, CL-PR | Prod |
+| A-27 | Alertes de sécurité (pics de refus, d'échecs de liens, de 429, de révélations, **refus `NOT_STAFF` comptés par sujet et par IP**) et procédure d'incident écrite | R-07, R-45, R-47 | Élevée | F-EXP | Prod |
+| A-28 | Règle « aucune donnée de production en développement, en test ou dans un outil tiers ou d'IA »; accès à la production **seulement par un bastion journalisé**, nominatif, MFA; accès d'urgence avec l'accord de la clinique; garde de la clé partagée avec la clinique | R-15, R-44 | **Élevée** | F-DIR, F-EXP | Prod |
 | A-29 | Test d'intrusion indépendant en boîte blanche (référence TGV S16.03) avant la production et avant la phase 2; analyse des dépendances en continu | R-02, R-48, R-86 | Élevée | F-DIR | Prod, 2 |
 | A-30 | Gouvernance P-39.1 du fournisseur : responsable de la protection des renseignements nommé, politique publiée, procédure d'avis aux cliniques | R-14, R-47 | Élevée | F-DIR | Prod |
 | A-31 | Écrire au Bureau de certification et conserver la réponse | §7.6 | Moyenne | F-DIR | Prod |
 | A-32 | Repérer les règles particulières du dirigeant réseau (art. 97) applicables aux cabinets de l'Annexe II | §5.1 | Moyenne | F-DIR, CL-PR | Prod |
-| A-40 | Vérifier sur le code livré les contrôles 1A (D10 aucun NAM à la réception; `POST` seulement; `toString` masqué; plafond 120/h; journal par lot; `no-store`; boîte vidée) | R-60 à R-63 | Élevée | F-ING | 1A |
+| A-40 | Vérifier sur le code livré les contrôles 1A (D10 aucun NAM à la réception; `POST` seulement; `toString` masqué; plafond 120/h; journal par lot; `no-store`; boîte vidée); `HEALTH_CARD_CAPTURE` attribuée à aucun rôle avant Q1; NAM non recueilli avant P1 | R-60 à R-63 | Élevée | F-ING | 1A |
 | A-41 | Préalables 1B : proxys de confiance, texte d'avis validé, en-tête CORS, comparaison en temps constant; avis au patient lors d'un retrait de consentement par lien | R-70, R-72, R-74 | Élevée | F-ING, F-EXP | 1B |
-| A-42 | Préalables 2 : décisions §16.3 de la spécification, A-02 fait, test d'intrusion, essais de session (15 min / 12 h), promotion de la clé d'accès | R-80, R-85, R-86 | Critique | F-ING, CL-PR | 2 |
+| A-42 | Préalables 2 : décisions §16.3 de la spécification, A-02 fait, test d'intrusion, essais de session (15 min / 12 h), promotion de la clé d'accès; liste des paramètres offerts au patient, chacun au niveau le plus protecteur par défaut (art. 104); `PORTAL_INVITE` non attribuée à la réception avant Q8 | R-80, R-85, R-86 | Critique | F-ING, CL-PR | 2 |
 | A-43 | Préalables 3 : décisions §22.2 de la spécification | R-90 à R-96 | Critique | CL-PR | 3 |
+| A-44 | **Portée des liens** : un lien n'ouvre que les messages liés à son suivi ou à son rendez-vous, et aucun message quand il a été émis par un rôle sans `CLINICAL_READ`; le code clair n'est plus renvoyé au navigateur d'un rôle sans `CLINICAL_READ` (« Envoyer le lien » seulement, un clic); toute copie ou affichage d'un code par le personnel est journalisé; le caviardage de la réception n'est compté comme contrôle qu'après A-44 | R-03, R-04, R-27 | Critique | F-ING | Prod |
+| A-45 | **Rétablir le consentement après un changement de coordonnée** exige une autre personne, ou le patient (code envoyé à l'**ancienne** coordonnée), ou au minimum une seconde confirmation avec motif, journalisée; avis à l'ancienne coordonnée; couvre `PUT …/contact-preferences` et le `PUT …/contact-consent` de la spéc. r3 | R-43 | Critique | F-ING, CL-PR | Prod |
+| A-46 | SMTP : `mail.smtp.starttls.required=true`, `mail.smtp.ssl.checkserveridentity=true`; démarrage refusé hors `local` si `SMTP_STARTTLS=false` | R-16 | Élevée | F-ING | Prod |
+| A-47 | Passer à une ligne Spring Boot prise en charge; retirer les démarreurs inutilisés (`spring-boot-starter-web-services`); intégration continue bloquante sur l'analyse des dépendances; distinct du test d'intrusion A-29 | R-48 | Élevée | F-ING | Prod |
+| A-48 | Gestionnaire générique d'exception qui journalise le nom de classe seulement et renvoie le corps d'erreur standard; test | FX-7, R-02 | Moyenne | F-ING | Prod |
+| A-49 | Démarrage refusé hors `local`/`dev` si l'envoi courriel ou texto est activé avec le fournisseur `log`, ou statut `SKIPPED` visible au personnel au lieu de « envoyé » | R-28 | Élevée | F-ING | Prod |
+| A-50 | Modèle de déploiement par clinique (§1.5) écrit dans le référentiel : une instance, une base, une clé, des sauvegardes et un locataire ou une organisation Auth0 par clinique; tout passage au partagé déclenche §12.2 point 12 | R-13, R-55 | Critique | F-DIR, F-EXP | Prod |
+| A-51 | Page du lien : ne pas charger le fil avant une action de l'utilisateur; nombre de non-lus par un appel qui ne renvoie que le compte | R-03, R-29 | Moyenne | F-ING | Prod |
+| A-52 | Rôles de base : aucun nom d'utilisateur par défaut; démarrage refusé hors `local` si le rôle est superutilisateur ou propriétaire du schéma; rôle de migration distinct du rôle d'exécution | R-02, R-10 | Élevée | F-ING, F-EXP | Prod |
+| A-53 | **Porte clinique** : aucun questionnaire ni seuil actif en production sans validation [CL] signée et versionnée (version, validateur, date enregistrés; activation refusée sinon) | R-25 | Critique | F-ING, CL-CL | Prod |
+| A-54 | **Avis art. 14 en phase 0** : la page du lien affiche l'avis de la clinique (texte et version, 6 éléments, participation facultative, refus sans conséquence sur les soins) avant la première réponse; aucun lien n'est envoyé tant qu'aucun avis n'est saisi; accusé enregistré | R-54 | Critique | F-ING, CL-PR | Prod |
+| A-55 | Conservation chez les sous-traitants d'envoi : désactiver ou réduire la conservation des corps (caviardage du corps chez le fournisseur de textos s'il est offert; durée minimale chez le relais), purge par l'API du fournisseur; inscrire ces réglages au contrat | R-16, R-56 | Élevée | F-EXP, F-DIR | Prod |
 
 Suivi : la clinique inscrit le responsable nommé et la date dans l'annexe (section 10). Les risques résiduels
 supérieurs au seuil ont un propriétaire nommé à la clinique; la haute direction en est informée (section 13).
@@ -912,13 +1044,20 @@ supérieurs au seuil ont un propriétaire nommé à la clinique; la haute direct
 
 ### 11.1 Obligations [V]
 
-- Prendre les mesures raisonnables pour diminuer le risque de préjudice et éviter de nouveaux incidents (art. 108).
-- Évaluer le risque de préjudice sérieux (sensibilité, conséquences appréhendées, probabilité), **en consultant la
-  personne responsable** (art. 109).
-- S'il y a risque de préjudice sérieux : aviser « avec diligence » le ministre, la CAI et chaque personne concernée;
-  contenu des avis : r.1 art. 11-14.
-- Tenir un registre des incidents (art. 110), contenu r.1 art. 15, conservé **au moins 5 ans** (r.1 art. 16).
-- Ne pas aviser : 3 000 à 30 000 $ (personne morale), art. 159 par. 4; chaque jour compte (art. 163).
+- Prendre les mesures raisonnables pour diminuer le risque de préjudice et éviter de nouveaux incidents (art. 108
+  al. 1).
+- Évaluer le risque de préjudice : sensibilité, conséquences appréhendées, probabilité d'une utilisation
+  préjudiciable, **en consultant la personne responsable** (art. 109).
+- S'il y a risque de préjudice sérieux : aviser « avec diligence » le ministre et la CAI, et toute personne dont un
+  renseignement est concerné (art. 108 al. 2); contenu et modalités des avis : r.1 art. 11-14.
+- L'organisme **peut** aussi aviser toute personne ou tout groupement susceptible de diminuer le risque et lui
+  transmettre, sans le consentement de la personne concernée, tout renseignement nécessaire à cette fin (art. 108
+  al. 2, dernière phrase) — p. ex. le fournisseur de textos pour révoquer un envoi.
+- L'avis aux personnes peut être **différé** tant qu'il serait susceptible d'entraver une enquête d'une personne ou
+  d'un groupement chargé de prévenir, détecter ou réprimer le crime (art. 108 al. 3).
+- Tenir un registre des incidents (art. 110 al. 1), contenu r.1 art. 15, conservé **au moins 5 ans** (r.1 art. 16);
+  **une copie est transmise au ministre ou à la CAI sur demande** (art. 110 al. 2).
+- Ne pas déclarer un incident : 3 000 à 30 000 $ (personne morale), art. 159 par. 4; chaque jour compte (art. 163).
 
 ### 11.2 Partage des rôles
 
@@ -928,7 +1067,8 @@ supérieurs au seuil ont un propriétaire nommé à la clinique; la haute direct
 | Avis | À la personne responsable de la clinique **« sans retard »** (art. 77), par téléphone et par écrit, avec ce qui est connu : date, nature, renseignements et personnes touchés, mesures prises | — |
 | Confinement | Révocation des jetons et liens, rotation de clé, blocage de comptes, conservation des preuves (journaux, horodatages) | Désactivation de comptes du personnel; changement de procédures |
 | Évaluation du préjudice | Fournit les faits techniques (quelles tables, quelles lignes, quelle période, qui) | **Décide**, en consultant la personne responsable (art. 109) |
-| Avis au ministre, à la CAI, aux personnes | Aide (listes, coordonnées, gabarit) | **Fait les avis** |
+| Avis à ceux qui peuvent diminuer le risque | Exécute (révocation chez un sous-traitant) | Décide (art. 108 al. 2) |
+| Avis au ministre, à la CAI, aux personnes | Aide (listes, coordonnées, gabarit) | **Fait les avis** (art. 108 al. 2; report possible, al. 3) |
 | Registre | Tient son propre registre d'incidents (P-39.1) | Tient le registre art. 110 |
 | Leçons | Mise à jour de cette EFVP (section 12) | Mise à jour de son annexe |
 
@@ -938,7 +1078,8 @@ lien inutilisable). **Manquent** : révocation de tous les liens d'un patient ou
 sans réémission, rotation de clé (A-06, A-09).
 
 Scénarios types à répéter une fois par an (exercice sur table) : lien envoyé au mauvais numéro (R-04); poste volé
-(R-09); compte du personnel hameçonné (R-07); base copiée (R-02); sous-traitant d'envoi compromis (R-16).
+(R-09); compte du personnel hameçonné (R-07); base copiée (R-02); sous-traitant d'envoi compromis (R-16); lien de
+rendez-vous ouvert par un membre de la réception (R-27); panne de plusieurs heures pendant des suivis actifs (R-57).
 
 ---
 
@@ -967,6 +1108,9 @@ pratique, le fournisseur livre une **EFVP delta** à chaque changement ci-dessou
 9. Tout affaiblissement d'une mesure de la section 8 (chiffrement, journal, limite de débit, rétention).
 10. Tout incident de confidentialité ou toute constatation d'un test d'intrusion de gravité élevée.
 11. Tout changement de loi, de règlement ou de règle particulière (art. 97) applicable.
+12. Tout passage à une instance, une base, une clé, des sauvegardes ou un locataire d'identité partagés entre
+    cliniques (multilocation) : ajout de R-55 (fuite inter-cliniques), tests d'isolement, nouvelle analyse (§1.5).
+13. Tout changement de la portée d'un lien patient ou de qui peut émettre ou voir un code (R-27).
 
 Les corrections sans effet sur les renseignements (affichage, performance) n'exigent qu'une ligne au journal des
 versions ci-dessous.
@@ -983,6 +1127,7 @@ par défaut).
 | Version | Date | Changement | Par |
 |---|---|---|---|
 | 1.0 | 2026-11-27 | Première version (phases 0 à 3) | Fournisseur |
+| 1.1 | 2026-11-27 | Révision après une revue de type inspection CAI (46 points) et un test d'équipe rouge sur le code (33 points) : non-conformités séparées des risques notés (§0.3), art. 265 / art. 18, art. 7, 13-16, 104, 105, 108-111, 159-160 corrigés; R-11 reclassé non-conformité; nouveaux R-27 à R-29, R-51 à R-54, R-56 à R-58 (R-55 conditionnel); R-01, R-15, R-24, R-41, R-43, R-44, R-48 renotés; « accepté » retiré partout; inventaire complété; modèle de déploiement (§1.5); nécessité par élément (§4.1, §9.7); nouvelles actions A-44 à A-55; correspondance avec la spéc. r3 (§1.3). Critiques rejetées ou acceptées en partie : annexe E | Fournisseur |
 
 ---
 
@@ -1000,7 +1145,7 @@ l'exactitude de la description technique; elles n'approuvent rien au nom de la c
 | Responsable technique | | | |
 | Responsable de la protection des renseignements du fournisseur (P-39.1) | | | |
 
-### 13.2 Clinique — adoption (à reprendre dans l'annexe clinique, section 12)
+### 13.2 Clinique — adoption (à reprendre dans l'annexe clinique, section 13)
 
 | Phase | Décision (approuvée / refusée / reportée) | Risques résiduels acceptés (ID) | Conditions | Nom, titre | Signature | Date |
 |---|---|---|---|---|---|---|
@@ -1028,12 +1173,12 @@ Abréviations : `M/` = `aftercare-api/src/main/java/com/aftercare/aftercareapi/`
 | Validation du jeton (émetteur, audience), CORS (en-têtes `Authorization`, `Content-Type`), chaîne publique sans JWT | `M/config/SecurityConfig.java`, `M/config/AudienceValidator.java` |
 | Liens : 32 octets `SecureRandom`, SHA-256, code chiffré, révocation par réémission, 404 uniforme | `M/Services/AccessLinkService.java` |
 | Contenu renvoyé à la page publique (questionnaire, rendez-vous) | `M/Services/PublicQuestionnaireService.java`, `M/controller/PublicQuestionnaireController.java` |
-| Fil de messages complet et nom affiché du personnel renvoyé au porteur du lien (alors que le commentaire de classe dit « Exposes no names ») | `M/Services/PublicMessageService.java` (commentaire de classe, méthode `toDto`) |
+| Fil de messages complet et nom affiché du personnel renvoyé au porteur du lien (alors que le commentaire de classe dit « Exposes no names ») | `M/Services/PublicMessageService.java` (commentaire de classe, méthode `toDto`); même type d'écart : `M/Services/AccessLinkService.java` (« never stored ») |
 | Limitation de débit 60/30/10 puis 1, en mémoire, IP de confiance | `M/config/RateLimitProperties.java`, `M/config/security/PublicRateLimitFilter.java`, `ClientIpResolver.java`, `TokenBucket.java`, `BucketMap.java`, `RateLimitStartupCheck.java` |
 | Messages : variables permises, pied 911/811, libellés « suivi après votre intervention » | `M/Services/notifications/NotificationTemplates.java`, `NotificationRenderer.java`; test `T/Services/notifications/NotificationTemplatesTests.java` |
 | Plafonds d'envoi (4 automatiques/jour/patient, 3 manuels/jour/cible, 300/h), heures calmes 21 h-8 h | `M/config/NotificationProperties.java` |
 | Consentement vérifié à la mise en file et à l'envoi; remise à « inconnu » après changement | `M/Services/notifications/NotificationService.java`, `NotificationDispatcher.java`, `ContactPreferencesService.java`, `M/Services/PatientService.java` |
-| SMTP avec STARTTLS par défaut; Twilio par HTTPS | `R/application.yml` (`SMTP_STARTTLS:true`), `M/Services/notifications/SmtpEmailSender.java`, `TwilioSmsSender.java` |
+| SMTP avec STARTTLS **activé mais non exigé**; Twilio par HTTPS | `R/application.yml` (`SMTP_STARTTLS:true` → `mail.smtp.starttls.enable`; aucun `starttls.required`), `M/Services/notifications/SmtpEmailSender.java`, `TwilioSmsSender.java` |
 | Garde de configuration des fournisseurs réels | `M/config/NotificationConfigGuard.java` |
 | Journal d'accès « ajout seul » applicatif (`@Immutable`), lecture ADMIN | `M/Models/AuditEvent.java`, `M/Repositories/AuditEventRepository.java`, `M/Services/AuditService.java`, `M/controller/AuditController.java` |
 | Rétention : durées nulles par défaut, minimum 12 mois pour le journal, double verrou, simulation | `M/Services/jobs/RetentionService.java`, `RetentionJob.java`, `M/config/RetentionProperties.java`, `M/Services/ClinicSettingsService.java` (validation `auditMonths`), `R/application.yml` |
@@ -1042,27 +1187,47 @@ Abréviations : `M/` = `aftercare-api/src/main/java/com/aftercare/aftercareapi/`
 | Graines de démonstration et liens fixes journalisés en profil `local` seulement | `M/config/LocalDataSeeder.java` |
 | Base sans `sslmode` par défaut | `R/application.yml` (`DB_URL`) |
 | Fichiers de profil de production vides | `R/application-prod.yml`, `application-staging.yml`, `application-qa.yml`, `application-dev.yml` |
-| Twilio aux États-Unis; « héberger au Canada »; sauvegardes gardent les données purgées | `aftercare-api/README.md` (sections sécurité et notifications) |
+| Affirmation du produit « Twilio aux États-Unis » (**pas une preuve** du lieu de traitement : déclaration à obtenir, A-13); « héberger au Canada »; sauvegardes gardent les données purgées | `aftercare-api/README.md` (sections sécurité et notifications) |
 | Liste blanche du jeton côté web | `W/app/auth.config.ts`, `W/app/auth/staff-auth.interceptor.ts` |
 | Auth0 avec options par défaut (pas de `cacheLocation`, pas de jetons d'actualisation) | `W/app/auth/staff-auth.providers.ts` |
 | `<meta name="referrer" content="no-referrer">` | `W/index.html` |
 | Stockage du navigateur (langue seulement; identité factice en développement) | recherche de `localStorage`, `sessionStorage`, `document.cookie`, `indexedDB` dans `W/` |
 | Copie du lien au presse-papiers | `W/app/shared/access-link/access-link.component.ts` |
 | Configuration web sans secret | `W/environments/environment.ts` |
-| Phases 1A à 3 (conception) | `aftercare-api/docs/specs/checkin-and-patient-access-spec.md` (sections 1-30) |
+| Phases 1A à 3 (conception) | `aftercare-api/docs/specs/checkin-and-patient-access-spec.md` (sections 1-30; découpage r3 au §2) |
+| La réception reçoit les codes de lien en clair; un lien ouvre tout le fil | `M/config/security/RolePermissions.java` (RECEPTION a `APPOINTMENT_WRITE`), `M/Services/AppointmentService.java` (création et régénération renvoient `AppointmentWithCodeDTO`), `M/Models/Dto/AppointmentWithCodeDTO.java`, `M/Services/PublicMessageService.java` (`thread` : tous les messages du patient); `W/app/components/appointments/appointments.component.html`, `dashboard.component.html`, `appointment-form.component.html` (`app-access-link` avec Copier) |
+| Le curseur `before` évite le journal du fil | `M/controller/MessageController.java` (`if (before == null)`), `M/Services/MessageService.java` |
+| Fiche patient lue par un clinicien non journalisée | `M/controller/UserController.java` (`getPatient` : journal seulement sans `CLINICAL_READ`) |
+| Rétablissement du consentement par la même personne | `M/Services/notifications/ContactPreferencesService.java` (`update` refuse seulement `UNKNOWN`); spéc. r3 §5.5 (`PUT …/contact-consent`) |
+| Refus `NOT_STAFF` non journalisés; limitation en mémoire | `M/config/security/StaffAccessDeniedHandler.java` (`handle` : retour avant toute écriture pour un non-membre) |
+| Superutilisateur par défaut; STARTTLS non exigé; fournisseurs `log` par défaut | `R/application.yml` (`DB_USERNAME:postgres`; `mail.smtp.starttls.enable` sans `starttls.required`; `EMAIL_PROVIDER:log`, `SMS_PROVIDER:log`) |
+| Cadriciel 3.2.3; démarreur SOAP | `aftercare-api/pom.xml` (parent `spring-boot-starter-parent` 3.2.3; `spring-boot-starter-web-services`) |
+| Aucun gestionnaire générique d'exception | `M/Exceptions/GlobalExceptionHandler.java` (aucun `@ExceptionHandler(Exception.class)`) |
+| Durée des liens de suivi ≤ 31 jours | `M/Models/Dto/CreateFollowUpRequest.java` (`@Max(30)`), `M/Services/FollowUpService.java` (`linkUsable` : +1 jour) |
+| Commentaire « never stored » contredit par `code_enc` | `M/Services/AccessLinkService.java` (commentaire de classe) |
+| Liste des patients sans date de naissance, avec courriel, téléphone, genre, adresse | `M/Models/Dto/PatientSummaryDTO.java` |
+| Jeton obtenu silencieusement depuis la session Auth0 | `W/app/auth/auth0-staff-auth.ts` (`getAccessTokenSilently`), `W/app/auth/staff-auth.providers.ts` |
+| Fil chargé à l'ouverture de la page du lien; langue en `localStorage` | `W/app/components/patient-questionnaire/patient-questionnaire.component.ts` |
+| `/dev/token?sub=` pour tout sujet; adresse par configuration | `M/controller/DevTokenController.java`, `M/config/DevAuthGuard.java`, `R/application-local.yml` (`server.address`) |
+| Aucun modèle de locataire | recherche de `clinic_id` et `tenant` dans `aftercare-api/src/main` (aucune occurrence hors d'un commentaire Auth0) |
+| Genre et adresse non utilisés par la logique | recherche de `getGender` / `getAddress` dans `M/` (copie et comparaison seulement, `PatientService`) |
+| Colonnes ajoutées à l'inventaire (D6, D8, D11, D13, D14, D21) | `R/db/migration/postgresql/V1__baseline.sql` |
 | Recherche (carte, NAM, droits d'accès) | `aftercare-api/docs/research/health-card-and-patient-access.md`, `front-desk-pain-points.md` |
 
-Méthode : lecture du code les 2026-11-26 et 2026-11-27; aucun test d'intrusion, aucune exécution en production. Les
+Méthode : lecture du code les 2026-11-26 et 2026-11-27, puis revue d'équipe rouge (lecture du code, sans exécution
+contre des données, sans données de test créées); aucun test d'intrusion, aucune exécution en production. Les
+affirmations « aucun script tiers » et « aucun renseignement de santé dans nos journaux » sont **constatées le
+2026-11-27, non garanties par un test** (A-48 et l'intégration continue doivent les rendre vérifiables). Les
 affirmations sur Auth0, l'hébergeur et les sous-traitants qui ne sont pas dans le code sont marquées « non
-vérifiable ».
+vérifiable » ou « déclaration à obtenir ».
 
 ## Annexe B — Sources juridiques et niveau de vérification
 
 | Source | Version | Niveau |
 |---|---|---|
-| LRSSS, RLRQ c. R-22.1 (art. 4, 6, 7, 10, 13, 14, 17-37, 45, 66, 67, 68, 77, 78, 92-110, 115-116, 159-163, 263, 265, Annexe II) | à jour au 15 octobre 2026 | Ouvert [V]; art. 73 non relu |
-| R-22.1, r.1 (D. 947-2024) art. 10, 11-16 | à jour au 1er juillet 2026 | Ouvert [V] (art. 10 non relu au contre-contrôle) |
-| R-22.1, r.2 (A.M. 2024-010) art. 1-8, 12-17, 19 | à jour au 1er juillet 2026 | Ouvert [V] |
+| LRSSS, RLRQ c. R-22.1 (art. 2, 4, 5, 6, 7, 8, 10, 13-16, 17-37, 45, 66, 67, 68, 72, 73, 77, 78, 92-111, 115-116, 159-163, 263, 265, Annexe II) | à jour au 15 octobre 2026 | Ouvert [V]; art. 2, 6, 7, 14-16, 73, 77, 104-111, 159-160 et 265 relus pour la v1.1 (art. 73 : vise les communications de l'art. 72, sans objet pour les mandats) |
+| R-22.1, r.1 (D. 947-2024) art. 3, 10, 11-16 | à jour au 1er juillet 2026 | Ouvert [V]; art. 3 et 10 **lus** pour la v1.1 |
+| R-22.1, r.2 (A.M. 2024-010) art. 1-8, 11-17, 19 | à jour au 1er juillet 2026 | Ouvert [V]; art. 1 al. 2, 4, 5 et 11 relus pour la v1.1 |
 | P-39.1 (art. 3, 3.1, 3.3, 17) | à jour au 15 octobre 2026 | Ouvert [V] |
 | Loi sur l'assurance maladie A-29, art. 9.0.0.1 et 9.1 | légisQuébec | Ouvert [V] |
 | Guide MSSS 24-522-03W (2025), s. 9.3.2 et 9.3.5 | 2025 | Ouvert [V] |
@@ -1074,7 +1239,10 @@ vérifiable ».
 
 Points **non tranchés** et marqués [I] : hébergement en région canadienne hors Québec = déclencheur art. 78;
 certification non requise; version du fournisseur = « refonte »; utilisation par la clinique d'une évaluation art. 78
-faite par le fournisseur.
+faite par le fournisseur; « avant l'acquisition » pour « de tout projet d'acquisition » (art. 106); Auth0 régi par
+P-39.1 art. 17 (art. 2 al. 3); envois art. 77 à inscrire ou non au registre art. 265; règles d'alerte = profilage
+(art. 15); entrée du registre art. 107 pour chaque produit tiers; fin du support de Spring Boot 3.2 (calendrier public
+de Spring, non relu pour ce document).
 
 ## Annexe C — Hors portée
 
@@ -1098,3 +1266,19 @@ faite par le fournisseur.
 | Majeur inapte non représenté | Conjoint, proche ou personne qui démontre un intérêt particulier qui consent aux soins : accès limité au nécessaire (art. 22, C.c.Q. art. 15) [V] | — | `CARE_CONSENT_ART_22`, portées choisies par un ADMIN (3) |
 | Décès | Régime distinct (art. 27-31) [V] | — | Tout accès prend fin; demandes à la personne responsable |
 | Délégation par un 14-17 ans dans le Carnet santé | Interdite selon la RAMQ [S] | — | Désactivée par défaut; décision [PO] |
+
+## Annexe E — Critiques rejetées ou acceptées en partie
+
+La version 1.1 répond à une revue de type inspection CAI (46 points) et à un test d'équipe rouge sur le code (33
+points). Tous les points ont été intégrés, sauf ceux-ci :
+
+| Critique | Décision | Motif |
+|---|---|---|
+| Inspection §29 : une ligne de motif par probabilité | **Acceptée en partie** | Fait pour toute la phase 0 et les nouveaux risques (§9.2, colonne « Motif de P »). Pour les phases 1A-3, les probabilités portent sur une conception non construite; elles seront motivées à la revue du code livré (§12), faute de quoi le motif serait spéculatif |
+| Équipe rouge §9 : « porter R-20 à 1×4 » | **Sans objet** | R-20 était déjà à 1×4; la note sur `?sub=` et la liaison par configuration est ajoutée, A-19 passe à Moyenne et « accepté » est retiré |
+| Équipe rouge §1 : « ne jamais renvoyer le code au navigateur — ou journaliser les copies » | **Acceptée sous une forme précise** | A-44 retient les deux : code non renvoyé aux rôles sans `CLINICAL_READ` (bouton « Envoyer le lien », même nombre de clics pour l'accueil) **et** journal de toute copie par un clinicien, parce qu'un clinicien doit encore pouvoir remettre un lien sur papier |
+| Équipe rouge §8 : « le support de 3.2.x a pris fin en novembre 2024 » | **Acceptée avec étiquette [I]** | Le calendrier de Spring n'a pas été relu pour ce document; la conclusion (passer à une ligne prise en charge, A-47) ne dépend pas de la date exacte |
+| Équipe rouge §10 : un message Jackson contient des renseignements | **Acceptée avec réserve** | Non confirmé; le document dit « contenu non vérifié » et A-48 corrige la cause quel que soit le contenu |
+| Inspection §1 : « Twilio, SMTP, hébergeur sont-ils des communications à inscrire au registre art. 265? » | **Laissée ouverte** | Question d'interprétation [I] pour la personne responsable ou un avocat (annexe §5); le produit prévoit de pouvoir les inscrire (A-25) |
+| Inspection §8 : art. 15 (profilage) | **Analyse faite, conclusion non prise** | Le fournisseur ne peut pas conclure à la place de la personne responsable (§5.3) |
+| Spéc. r3 (constat de la revue, non une critique) | **Renumérotation reportée à la v1.2** | Le document garde ses libellés de phase et donne la correspondance (§1.3) pour ne pas changer tous les identifiants R-6x/R-7x pendant la revue |
