@@ -41,10 +41,10 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-17 | [Optional patient fields](PRIV-A-17-optional-patient-fields.md) | Critical | Prod | M | B1 | todo |
 | A-17b | [Neutral message wording](PRIV-A-17b-neutral-message-wording.md) | Medium | Prod | S-M | B1 | todo |
 | A-18 | [Web security headers](PRIV-A-18-web-security-headers.md) | Medium | Prod | M | B2 | todo |
-| A-19 | [Dev auth guard hardening](PRIV-A-19-dev-auth-guard-hardening.md) | Medium | Prod | S | B1 | lead-verified, awaiting commit |
+| A-19 | [Dev auth guard hardening](PRIV-A-19-dev-auth-guard-hardening.md) | Medium | Prod | S | B1 | done (api 47fe83c, web a032fc2) |
 | A-20 | [Inbound SMS and bounces](PRIV-A-20-inbound-sms-and-bounces.md) | Medium | Prod | L | B2 | todo |
-| A-21 | [Rate-limit deployment checks](PRIV-A-21-rate-limit-deployment-checks.md) | Low | 1B(EFVP) | S | B1 | lead-verified, awaiting commit |
-| A-22 | [Role label on patient link](PRIV-A-22-hide-staff-names-on-patient-link.md) | Low | 1B(EFVP) | S | B1 | lead-verified, awaiting commit |
+| A-21 | [Rate-limit deployment checks](PRIV-A-21-rate-limit-deployment-checks.md) | Low | 1B(EFVP) | S | B1 | done (api 47fe83c, web a032fc2) |
+| A-22 | [Role label on patient link](PRIV-A-22-hide-staff-names-on-patient-link.md) | Low | 1B(EFVP) | S | B1 | done (api 47fe83c, web a032fc2) |
 | A-23 | [Privacy officer audit access](PRIV-A-23-privacy-officer-audit-grant.md) | High | Prod | M | B1 | todo |
 | A-24 | [Annual access review report](PRIV-A-24-annual-access-review-report.md) | Medium | Prod | M | B2 | todo |
 | A-25 | [Art. 265 communications register](PRIV-A-25-art-265-communications-register.md) | Critical | Prod | M | B2 | todo |
@@ -60,14 +60,14 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-42 | [Gate: portal](PRIV-A-42-gate-portal.md) | Critical | 2 | M | B3 | todo |
 | A-43 | [Gate: delegation](PRIV-A-43-gate-delegation.md) | Critical | 3 | S/M | B3 | todo |
 | A-44 | [Scope links, audit code display](PRIV-A-44-scope-patient-links-and-audit-code-display.md) | Critical | Prod | L | B2 (part 0 in 1B) | todo |
-| A-45 | [Consent re-grant after contact change](PRIV-A-45-consent-regrant-after-contact-change.md) | Critical | Prod | L | B2 (desk part B1) | desk part: lead-verified, awaiting commit; rest todo |
-| A-46 | [SMTP TLS required](PRIV-A-46-smtp-tls-required.md) | High | Prod | S | B1 | lead-verified, awaiting commit |
+| A-45 | [Consent re-grant after contact change](PRIV-A-45-consent-regrant-after-contact-change.md) | Critical | Prod | L | B2 (desk part B1) | desk part done (api 47fe83c, web a032fc2); rest todo |
+| A-46 | [SMTP TLS required](PRIV-A-46-smtp-tls-required.md) | High | Prod | S | B1 | done (api 47fe83c, web a032fc2) |
 | A-47 | [Supported Spring Boot, dependency scan](PRIV-A-47-supported-spring-boot-and-dependency-scanning.md) | High | Prod | L | B2 | todo |
-| A-48 | [Catch-all exception handler](PRIV-A-48-catch-all-exception-handler.md) | Medium | Prod | S/M | B1 | lead-verified, awaiting commit |
-| A-49 | [No silent "sent"](PRIV-A-49-no-silent-sent.md) | High | Prod | M | B1 | lead-verified, awaiting commit |
+| A-48 | [Catch-all exception handler](PRIV-A-48-catch-all-exception-handler.md) | Medium | Prod | S/M | B1 | done (api 47fe83c, web a032fc2) |
+| A-49 | [No silent "sent"](PRIV-A-49-no-silent-sent.md) | High | Prod | M | B1 | done (api 47fe83c, web a032fc2) |
 | A-50 | [Per-clinic deployment model](PRIV-A-50-per-clinic-deployment-model.md) | Critical | Prod | S | B2 | todo |
-| A-51 | [Defer thread load on patient page](PRIV-A-51-defer-thread-load-on-patient-page.md) | Medium | Prod | S-M | B1 | lead-verified, awaiting commit |
-| A-52 | [DB roles and profile guard](PRIV-A-52-database-roles-and-profile-guard.md) | High | Prod | M | B1 (first) | lead-verified, awaiting commit |
+| A-51 | [Defer thread load on patient page](PRIV-A-51-defer-thread-load-on-patient-page.md) | Medium | Prod | S-M | B1 | done (api 47fe83c, web a032fc2) |
+| A-52 | [DB roles and profile guard](PRIV-A-52-database-roles-and-profile-guard.md) | High | Prod | M | B1 (first) | done (api 47fe83c, web a032fc2) |
 | A-53 | [Clinical validation gate](PRIV-A-53-clinical-validation-gate.md) | Critical | Prod | M | B2 | todo |
 | A-54 | [Phase-0 collection notice](PRIV-A-54-phase0-collection-notice.md) | Critical | Prod | M-L | B2 | todo |
 | A-55 | [Subcontractor body retention](PRIV-A-55-subcontractor-body-retention.md) | High | Prod | M | B3 | todo |

@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-51 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.2, FX-10); risks R-03, R-29 |
 | Severity / gate | Medium / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 47fe83c, web a032fc2), 2026-11-27 |
 | Type | code |
 | Size | S (< ½ day) API + S web; M with the tests |
 | Depends on | none (PRIV-A-44 later scopes the count to the link's context; build the endpoint so that change is one repository call) |

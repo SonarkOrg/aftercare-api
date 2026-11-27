@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-52 (`docs/compliance/README.md`, `efvp-produit.md` §10, §7.1, §8.2); risks R-02, R-10 |
 | Severity / gate | High / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 47fe83c, web a032fc2), 2026-11-27 |
 | Type | code + ops-doc |
 | Size | M (1-2 days) |
 | Depends on | none (lands after phase 1B is merged: `R/application.yml` and `README.md` are 1B-owned files) |

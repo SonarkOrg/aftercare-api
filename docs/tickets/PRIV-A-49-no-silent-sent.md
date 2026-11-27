@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-49 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.1 "Communications", §8.2); risk R-28 |
 | Severity / gate | High / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 47fe83c, web a032fc2), 2026-11-27 |
 | Type | code (API + web) |
 | Size | M (1-2 days) |
 | Depends on | PRIV-A-52 (`DeploymentProfiles.allowsLogProviders`) |

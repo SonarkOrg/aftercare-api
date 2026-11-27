@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-45 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.2, appendix A); risk R-43 (rank 3, 12 → 6) |
 | Severity / gate | Critical / Prod |
-| Status | desk part: implemented and lead-verified 2026-11-27 (review fixes S3/S4/N1/N2 applied, full gate green), awaiting commit; rest: todo |
+| Status | desk part done (api 47fe83c, web a032fc2); rest: todo |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (V8 adds `patients.email_changed_at` / `phone_changed_at` stamped by `PatientService.update`). Privacy officer: which of the three EFVP options the clinic uses (setting below, safe default built) and the wording of the old-contact notice. |

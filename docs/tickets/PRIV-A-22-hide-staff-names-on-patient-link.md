@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-22 (`docs/compliance/README.md`, `efvp-produit.md` §10 and appendix A); risk R-22 |
 | Severity / gate | Low / 1B |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 47fe83c, web a032fc2), 2026-11-27 |
 | Type | code |
 | Size | S (< ½ day) |
 | Depends on | none (the web already falls back to a role label) |

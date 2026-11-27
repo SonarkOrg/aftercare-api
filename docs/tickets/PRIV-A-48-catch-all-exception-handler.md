@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-48 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.1 "Journaux applicatifs", §8.2); finding FX-7, risk R-02 |
 | Severity / gate | Medium / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 47fe83c, web a032fc2), 2026-11-27 |
 | Type | code (API + small web) |
 | Size | S/M (about 1 day) |
 | Depends on | Phase 1B merged (it edits `GlobalExceptionHandler`, `ApiError` and `ApiException` and adds `details`) |
