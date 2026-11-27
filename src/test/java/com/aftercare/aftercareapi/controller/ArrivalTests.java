@@ -36,10 +36,11 @@ class ArrivalTests extends IntegrationTest {
     /** A patient with a birth date, e-mail and phone and an explicit consent (GRANTED unless told otherwise). */
     private long patient(String dob, boolean contact, String consent) throws Exception {
         String body = """
-                {"firstName":"Arr%s","lastName":"Desk","email":"arr@example.com","phone":"514-555-0101","gender":"female",
+                {"firstName":"Arr-%s","lastName":"Desk","email":"arr@example.com","phone":"514-555-0101","gender":"female",
                  %s "address":{"city":"Montreal","state":"QC","zip":"H2X 1Y4"}}"""
                 .formatted(uniqueSuffix(), dob == null ? "" : "\"dateOfBirth\":\"" + dob + "\",");
-        long id = postJson("/api/patients/register", body).get("id").asLong();
+        // confirmNew: every test patient shares one phone number, which the 1B duplicate guard would otherwise refuse
+        long id = postJson("/api/patients/register?confirmNew=true", body).get("id").asLong();
         if (!contact) {
             jdbc.update("update patients set email = null, phone = null where id = ?", id);
         }
@@ -77,6 +78,17 @@ class ArrivalTests extends IntegrationTest {
         MvcResult r = as(asRole(AccessRole.RECEPTION), get("/api/appointments/arrivals"));
         assertEquals(200, r.getResponse().getStatus(), r.getResponse().getContentAsString());
         return json(r);
+    }
+
+    /** Number of notices that are not card notices (phase 1B adds CARD_NOT_ON_FILE and friends to every patient without a card). */
+    private static int nonCard(JsonNode notices) {
+        int n = 0;
+        for (JsonNode c : notices) {
+            if (!c.asText().startsWith("CARD_") && !"POSSIBLE_DUPLICATE".equals(c.asText())) {
+                n++;
+            }
+        }
+        return n;
     }
 
     private long count(String sql, Object... args) {
@@ -254,7 +266,7 @@ class ArrivalTests extends IntegrationTest {
         JsonNode r = rowOf(a, go);
         assertEquals("GO", r.get("desk").get("state").asText());
         assertEquals(0, r.get("desk").get("reasons").size());
-        assertEquals(0, r.get("desk").get("notices").size());
+        assertEquals(0, nonCard(r.get("desk").get("notices")), "the card notices of 1B (CARD_NOT_ON_FILE here) are not what this test is about");
         assertEquals("RECEIVED", r.get("questionnaire").asText());
         assertTrue(r.get("linkUsable").asBoolean());
         assertEquals("2026-10-14T08:00:00", r.get("scheduledAt").asText());
@@ -279,7 +291,7 @@ class ArrivalTests extends IntegrationTest {
         assertEquals("CHECK", r.get("desk").get("state").asText());
         assertEquals("CONTACT_MISSING", r.get("desk").get("reasons").get(0).asText());
         assertTrue(r.get("patient").get("contactMissing").asBoolean());
-        assertEquals(0, r.get("desk").get("notices").size(), "no consent notice when there is no contact value");
+        assertEquals(0, nonCard(r.get("desk").get("notices")), "no consent notice when there is no contact value");
 
         r = rowOf(a, dobMissing);
         assertEquals("CHECK", r.get("desk").get("state").asText());
@@ -289,7 +301,7 @@ class ArrivalTests extends IntegrationTest {
         r = rowOf(a, cancelled);
         assertEquals("CLOSED", r.get("desk").get("state").asText());
         assertEquals(0, r.get("desk").get("reasons").size());
-        assertEquals(0, r.get("desk").get("notices").size());
+        assertEquals(0, nonCard(r.get("desk").get("notices")), "the card notices of 1B (CARD_NOT_ON_FILE here) are not what this test is about");
 
         r = rowOf(a, arrived);
         assertEquals("ARRIVED", r.get("desk").get("state").asText());
@@ -338,7 +350,8 @@ class ArrivalTests extends IntegrationTest {
             var dto = arrivalService.list(null);
             assertTrue(dto.rows().size() >= 20);
             long statements = stats.getPrepareStatementCount();
-            assertTrue(statements <= 4, "the day list must not issue one statement per row, got " + statements + " for " + dto.rows().size() + " rows");
+            // 1B adds two flag queries and the walk-in options (one questionnaire query plus one lazy collection per definition): a constant, never per row
+            assertTrue(statements <= 12, "the day list must not issue one statement per row, got " + statements + " for " + dto.rows().size() + " rows");
         } finally {
             stats.setStatisticsEnabled(false);
         }

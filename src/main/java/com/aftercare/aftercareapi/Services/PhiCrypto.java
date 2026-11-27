@@ -4,11 +4,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Cipher;
+import javax.crypto.Mac;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.HexFormat;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Field-level AES-256-GCM encryption for the most sensitive identifiers. The patient id is the AAD, so a ciphertext
@@ -22,7 +25,12 @@ public class PhiCrypto {
     private static final int TAG_BITS = 128;
     private static final SecureRandom RANDOM = new SecureRandom();
 
+    private static final String BLIND_INDEX_LABEL = "aftercare/health-number-index/v1";
+
     private final SecretKeySpec key;
+    private final byte[] rawKey;
+    /** Per-label derived HMAC keys, computed once. */
+    private final ConcurrentHashMap<String, SecretKeySpec> labelKeys = new ConcurrentHashMap<>();
 
     public PhiCrypto(@Value("${aftercare.phi.key:}") String base64Key) {
         byte[] raw;
@@ -35,6 +43,36 @@ public class PhiCrypto {
             throw new IllegalStateException("aftercare.phi.key must be 32 bytes base64");
         }
         this.key = new SecretKeySpec(raw, "AES");
+        this.rawKey = raw;
+    }
+
+    /**
+     * Keyed hash for lookups that must not be reversible by enumeration: lowercase hex of
+     * HMAC-SHA-256(K(label), value) with K(label) = HMAC-SHA-256(PHI key, label). Deterministic, 64 characters; different
+     * labels give unrelated values. Never throws with the input in the message.
+     */
+    public String keyedHash(String label, String value) {
+        try {
+            SecretKeySpec k = labelKeys.computeIfAbsent(label, l -> {
+                try {
+                    Mac m = Mac.getInstance("HmacSHA256");
+                    m.init(new SecretKeySpec(rawKey, "HmacSHA256"));
+                    return new SecretKeySpec(m.doFinal(l.getBytes(StandardCharsets.UTF_8)), "HmacSHA256");
+                } catch (Exception e) {
+                    throw new IllegalStateException("Index failed");
+                }
+            });
+            Mac mac = Mac.getInstance("HmacSHA256");
+            mac.init(k);
+            return HexFormat.of().formatHex(mac.doFinal(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception e) {
+            throw new IllegalStateException("Index failed");
+        }
+    }
+
+    /** The lookup index of a normalized health number ({@code patients.health_number_hash}). */
+    public String blindIndex(String normalized) {
+        return keyedHash(BLIND_INDEX_LABEL, normalized);
     }
 
     public String encrypt(String plaintext, long patientId) {

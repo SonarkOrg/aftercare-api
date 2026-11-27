@@ -33,7 +33,7 @@ class AccessLinkCodeDomainTests extends IntegrationTest {
     void aHealthNumberCiphertextCopiedIntoCodeEncYieldsNothing() throws Exception {
         long p = newPatient();
         assertEquals(200, call(put("/api/patients/" + p + "/health-number").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"healthNumber\":\"trem 6854-1212\"}")).getResponse().getStatus());
+                .content("{\"healthNumber\":\"" + uniqueNam() + "\"}")).getResponse().getStatus());
         long fu = followUpWithLink(p);
         assertTrue(links.currentCodeForFollowUp(fu).isPresent());
         jdbc.update("update patient_access_links set code_enc = (select health_number_enc from patients where id = ?) where follow_up_id = ?", p, fu);

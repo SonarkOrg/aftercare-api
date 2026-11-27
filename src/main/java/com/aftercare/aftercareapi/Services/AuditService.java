@@ -71,6 +71,36 @@ public class AuditService {
         append(actor, action, patientId, resource, resourceId, detail);
     }
 
+    /**
+     * Own transaction, one {@code saveAll}: one row per distinct patient id (resource id = the patient id), or, when the
+     * collection is empty, one row with a null patient and the given {@code probeHash} (a keyed hash, never a value). Never
+     * one transaction per row. Call it after the read succeeded.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recordAccessBatch(Actor actor, AuditAction action, AuditResource resource, Collection<Long> patientIds,
+                                  String detail, String probeHash) {
+        String d = detail == null ? null : (detail.length() > 500 ? detail.substring(0, 500) : detail);
+        Instant now = Instant.now(clock);
+        String role = roleOf(actor);
+        Set<Long> ids = new LinkedHashSet<>();
+        if (patientIds != null) {
+            for (Long id : patientIds) {
+                if (id != null) {
+                    ids.add(id);
+                }
+            }
+        }
+        List<AuditEvent> rows = new ArrayList<>();
+        if (ids.isEmpty()) {
+            rows.add(new AuditEvent(now, actor.sub(), actor.name(), action, null, resource, null, d, role, probeHash));
+        } else {
+            for (Long id : ids) {
+                rows.add(new AuditEvent(now, actor.sub(), actor.name(), action, id, resource, id, d, role, probeHash));
+            }
+        }
+        repository.saveAll(rows);
+    }
+
     private void append(Actor actor, AuditAction action, Long patientId, AuditResource resource, Long resourceId, String detail) {
         String d = detail == null ? null : (detail.length() > 500 ? detail.substring(0, 500) : detail);
         repository.save(new AuditEvent(Instant.now(clock), actor.sub(), actor.name(), action, patientId, resource, resourceId, d,

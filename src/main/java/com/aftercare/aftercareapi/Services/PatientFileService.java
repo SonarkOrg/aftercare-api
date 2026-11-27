@@ -2,6 +2,7 @@ package com.aftercare.aftercareapi.Services;
 
 import com.aftercare.aftercareapi.Enums.AuditAction;
 import com.aftercare.aftercareapi.Enums.AuditResource;
+import com.aftercare.aftercareapi.Enums.SharedCardReason;
 import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Exceptions.Patients.PatientNotFoundException;
 import com.aftercare.aftercareapi.Models.*;
@@ -38,12 +39,19 @@ public class PatientFileService {
     private final DiagnosisRepository diagnoses;
     private final StaffRepository staff;
     private final PhiCrypto crypto;
+    private final HealthCardService cards;
+    private final DuplicateGuard guard;
+    private final DeskLocks locks;
     private final AuditService audit;
     private final Clock clock;
 
     public PatientFileService(PatientRepository patients, AllergyRepository allergies, MedicationRepository medications,
                               PatientProcedureRepository procedures, DiagnosisRepository diagnoses, StaffRepository staff,
-                              PhiCrypto crypto, AuditService audit, Clock clock) {
+                              PhiCrypto crypto, HealthCardService cards, DuplicateGuard guard, AuditService audit, Clock clock,
+                              DeskLocks locks) {
+        this.locks = locks;
+        this.cards = cards;
+        this.guard = guard;
         this.patients = patients;
         this.allergies = allergies;
         this.medications = medications;
@@ -75,11 +83,19 @@ public class PatientFileService {
                 .sorted(Comparator.comparing(Diagnosis::getDiagnosedOn, Comparator.nullsLast(Comparator.<LocalDate>reverseOrder()))
                         .thenComparing(Comparator.comparing(Diagnosis::getId).reversed()))
                 .map(this::toDto).toList();
-        return new PatientMedicalDTO(patientId, p.getDateOfBirth(), p.getHealthNumberMasked(), a, m, pr, d);
+        boolean onFile = p.getHealthNumberEnc() != null;
+        return new PatientMedicalDTO(patientId, p.getDateOfBirth(), p.getHealthNumberMasked(), a, m, pr, d,
+                HealthCards.formatExpiry(p.getHealthCardExpiryYear(), p.getHealthCardExpiryMonth()),
+                HealthCards.status(onFile, p.getHealthCardExpiryYear(), p.getHealthCardExpiryMonth(), LocalDate.now(clock)),
+                p.getHealthCardSeenAt());
     }
 
     // ---- health number
 
+    /**
+     * Clinical set or replace (CLINICAL_WRITE). Maintains the blind index and the set fields (source CLINICAL). A number held
+     * by another file answers 409 HEALTH_NUMBER_IN_USE unless the request carries a {@code sharedCardReason}.
+     */
     @Transactional
     public HealthNumberMaskedDTO setHealthNumber(Long patientId, HealthNumberRequest req, Actor actor) {
         Patient p = patient(patientId);
@@ -87,22 +103,39 @@ public class PatientFileService {
         if (!HealthNumbers.isValid(normalized)) {
             throw ApiException.validation("healthNumber", "must be a valid RAMQ number (4 letters, 8 digits)");
         }
-        p.setHealthNumberEnc(crypto.encrypt(normalized, patientId));
-        p.setHealthNumberMasked(HealthNumbers.mask(normalized));
+        locks.lockNumber(crypto.blindIndex(normalized));
+        List<Patient> holders = guard.holders(normalized, patientId);
+        SharedCardReason reason = req.sharedCardReason();
+        if (!holders.isEmpty() && reason == null) {
+            throw guard.inUse(holders);
+        }
+        cards.storeNumber(p, normalized, HealthCardService.SOURCE_CLINICAL, holders.isEmpty() ? null : reason, actor,
+                Instant.now(clock));
         patients.saveAndFlush(p);
         audit.recordChange(actor, AuditAction.HEALTH_NUMBER_SET, patientId, AuditResource.HEALTH_NUMBER, null, null);
+        if (!holders.isEmpty()) {
+            audit.recordChange(actor, AuditAction.DUPLICATE_OVERRIDDEN, patientId, AuditResource.PATIENT, patientId,
+                    "kind=HEALTH_NUMBER; reason=" + reason.name());
+        }
         log.info("Health number set patient={}", patientId);
         return new HealthNumberMaskedDTO(p.getHealthNumberMasked());
     }
 
+    /** Clinical clear: the number, its index and set fields, the expiry and the seen stamps. */
     @Transactional
     public void clearHealthNumber(Long patientId, Actor actor) {
         Patient p = patient(patientId);
-        if (p.getHealthNumberEnc() == null && p.getHealthNumberMasked() == null) {
+        if (p.getHealthNumberEnc() == null && p.getHealthNumberMasked() == null && p.getHealthCardExpiryYear() == null
+                && p.getHealthCardSeenAt() == null) {
             return;
         }
-        p.setHealthNumberEnc(null);
-        p.setHealthNumberMasked(null);
+        HealthCardService.clearNumber(p);
+        p.setHealthCardExpiryYear(null);
+        p.setHealthCardExpiryMonth(null);
+        p.setHealthCardExpirySource(null);
+        p.setHealthCardExpirySetAt(null);
+        p.setHealthCardSeenAt(null);
+        p.setHealthCardSeenBySub(null);
         patients.saveAndFlush(p);
         audit.recordChange(actor, AuditAction.HEALTH_NUMBER_CLEARED, patientId, AuditResource.HEALTH_NUMBER, null, null);
         log.info("Health number cleared patient={}", patientId);

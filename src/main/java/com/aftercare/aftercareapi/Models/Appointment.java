@@ -33,8 +33,8 @@ public class Appointment {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private Specialty specialty;
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "questionnaire_id", nullable = false)
+    @ManyToOne(fetch = FetchType.LAZY) // optional: a walk-in may have no questionnaire (V8); optional=false made the day-list entity graph an inner join that dropped those rows
+    @JoinColumn(name = "questionnaire_id", nullable = true)
     private QuestionnaireDefinition questionnaire;
     @Column(nullable = false)
     private Instant scheduledAt;
@@ -59,6 +59,12 @@ public class Appointment {
     @Builder.Default
     @Column(nullable = false)
     private boolean walkIn = false;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 16)
+    private CardNote cardNote;
+    private Instant cardNoteAt;
+    @Column(length = 255)
+    private String cardNoteByName;
     private Instant reviewedAt;
     @Column(length = 255)
     private String reviewedBy;

@@ -5,6 +5,7 @@ import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Mappers.PatientMapper;
 import com.aftercare.aftercareapi.Models.Dto.FollowUpDTO;
 import com.aftercare.aftercareapi.Models.Dto.PatientSummaryDTO;
+import com.aftercare.aftercareapi.Models.Address;
 import com.aftercare.aftercareapi.Models.Patient;
 import com.aftercare.aftercareapi.Models.PatientDTO;
 import com.aftercare.aftercareapi.Repositories.*;
@@ -26,6 +27,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.Objects;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -55,6 +57,9 @@ public class PatientService {
     private final PatientMessageRepository messageRepository;
     private final PatientActivityRepository activityRepository;
     private final NotificationOutboxRepository outboxRepository;
+    private final PatientDuplicateFlagRepository duplicateFlags;
+    private final DuplicateGuard duplicateGuard;
+    private final DeskLocks duplicateLocks;
     private final AuditService audit;
     private final Clock clock;
 
@@ -66,7 +71,11 @@ public class PatientService {
                           PatientDocumentRepository documentRepository, EmergencyContactRepository contactRepository,
                           CareTeamAssignmentRepository careTeamRepository, PatientMessageRepository messageRepository,
                           PatientActivityRepository activityRepository, NotificationOutboxRepository outboxRepository,
-                          AuditService audit, Clock clock) {
+                          PatientDuplicateFlagRepository duplicateFlags, DuplicateGuard duplicateGuard,
+                          AuditService audit, Clock clock, DeskLocks duplicateLocks) {
+        this.duplicateLocks = duplicateLocks;
+        this.duplicateFlags = duplicateFlags;
+        this.duplicateGuard = duplicateGuard;
         this.outboxRepository = outboxRepository;
         this.allergyRepository = allergyRepository;
         this.medicationRepository = medicationRepository;
@@ -117,22 +126,85 @@ public class PatientService {
                 .orElseThrow(() -> new PatientNotFoundException());
     }
 
+    /**
+     * Registration form: only the two names are required. Blank strings are stored as null. When a date of birth is sent and
+     * unless {@code confirmNew}, a possible duplicate answers 409 POSSIBLE_DUPLICATE before any write.
+     */
     @Transactional
-    public PatientDTO addPatient(PatientDTO patientDTO) {
+    public PatientDTO addPatient(PatientDTO patientDTO, boolean confirmNew, Actor actor) {
+        normalize(patientDTO);
+        checkDemographics(patientDTO);
         validateDateOfBirth(patientDTO.getDateOfBirth());
+        // The guard needs a birth date to compare (every rule of the spec does, apart from "same phone and same first name",
+        // which would fire on every form that repeats a first name and a family phone): without one nothing is checked.
+        if (patientDTO.getDateOfBirth() != null) {
+            duplicateLocks.lockIdentity(patientDTO.getDateOfBirth()); // serialise the check with the insert
+        }
+        List<?> duplicates = patientDTO.getDateOfBirth() == null ? List.of()
+                : confirmNew
+                ? duplicateGuard.possibleDuplicates(patientDTO.getFirstName(), patientDTO.getLastName(),
+                        patientDTO.getDateOfBirth(), patientDTO.getPhone())
+                : duplicateGuard.failOnPossibleDuplicate(patientDTO.getFirstName(), patientDTO.getLastName(),
+                        patientDTO.getDateOfBirth(), patientDTO.getPhone());
         Patient entity = PatientMapper.INSTANCE.patientDTOToEntity(patientDTO);
-        entity.setPreferredChannel(NotificationChannel.EMAIL);
+        // a phone-only file (allowed since 1B) is reached by SMS, as quick create does
+        entity.setPreferredChannel(entity.getPhone() != null && entity.getEmail() == null
+                ? NotificationChannel.SMS : NotificationChannel.EMAIL);
         entity.setPreferredLanguage(null);
         entity.setContactConsent(ContactConsent.UNKNOWN);
+        PatientKeys.apply(entity);
         Patient saved = patientRepository.save(entity);
+        audit.recordChange(actor, AuditAction.PATIENT_CREATED, saved.getId(), AuditResource.PATIENT, saved.getId(), "source=form");
+        if (!duplicates.isEmpty()) {
+            audit.recordChange(actor, AuditAction.DUPLICATE_OVERRIDDEN, saved.getId(), AuditResource.PATIENT, saved.getId(),
+                    "kind=NAME_DOB");
+        }
         log.info("Created patient with ID {}", saved.getId());
         return PatientMapper.INSTANCE.patientToDTO(saved);
+    }
+
+    /** Trims every text field; blank becomes null; an address with no value at all becomes null. */
+    static void normalize(PatientDTO d) {
+        d.setFirstName(trimToNull(d.getFirstName()));
+        d.setLastName(trimToNull(d.getLastName()));
+        d.setEmail(trimToNull(d.getEmail()));
+        d.setPhone(trimToNull(d.getPhone()));
+        d.setGender(trimToNull(d.getGender()));
+        Address a = d.getAddress();
+        if (a != null) {
+            a.setCity(trimToNull(a.getCity()));
+            a.setState(trimToNull(a.getState()));
+            a.setZip(trimToNull(a.getZip()));
+            if (a.getCity() == null && a.getState() == null && a.getZip() == null) {
+                d.setAddress(null);
+            }
+        }
+    }
+
+    private static String trimToNull(String s) {
+        if (s == null) {
+            return null;
+        }
+        String t = s.trim();
+        return t.isEmpty() ? null : t;
+    }
+
+    /** A name that looks like a health number is refused (the scan guard of the web is the first line, this is the backstop). */
+    private static void checkDemographics(PatientDTO d) {
+        Map<String, String> errors = new LinkedHashMap<>();
+        if (HealthNumbers.looksLikeHealthNumber(d.getFirstName())) errors.put("firstName", "looks like a health number");
+        if (HealthNumbers.looksLikeHealthNumber(d.getLastName())) errors.put("lastName", "looks like a health number");
+        if (!errors.isEmpty()) {
+            throw ApiException.validation(errors);
+        }
     }
 
     /** Full replace of the demographic fields (including the optional date of birth). Audits the changed field names. */
     @Transactional
     public PatientDTO update(Long id, PatientDTO dto, Actor actor) {
         Patient p = patientRepository.findById(id).orElseThrow(PatientNotFoundException::new);
+        normalize(dto);
+        checkDemographics(dto);
         validateDateOfBirth(dto.getDateOfBirth());
         List<String> changed = new ArrayList<>();
         if (!Objects.equals(p.getFirstName(), dto.getFirstName())) changed.add("firstName");
@@ -151,6 +223,17 @@ public class PatientService {
         p.setGender(dto.getGender());
         p.setAddress(dto.getAddress());
         p.setDateOfBirth(dto.getDateOfBirth());
+        PatientKeys.apply(p);
+        // keep the channel reachable when one of the two contacts is removed (a phone-only file is reached by SMS)
+        if (p.getEmail() == null && p.getPhone() != null) {
+            p.setPreferredChannel(NotificationChannel.SMS);
+        } else if (p.getPhone() == null && p.getEmail() != null) {
+            p.setPreferredChannel(NotificationChannel.EMAIL);
+        }
+        Instant stamp = Instant.now(clock);
+        if (emailChanged) p.setEmailChangedAt(stamp);
+        if (phoneChanged) p.setPhoneChangedAt(stamp);
+        if (changed.contains("dateOfBirth")) p.setDobChangedAt(stamp);
         if ((emailChanged || phoneChanged) && p.getContactConsent() == ContactConsent.GRANTED) {
             // Consent was given for the old address/number: it must be re-collected, and queued messages must not go out.
             p.setContactConsent(ContactConsent.UNKNOWN);
@@ -201,6 +284,7 @@ public class PatientService {
             throw ApiException.conflict("PATIENT_HAS_RECORDS", "Patient has records (notes, documents, messages, medical items, contacts or care team) and cannot be deleted");
         }
         outboxRepository.deleteByPatientId(id);
+        duplicateFlags.deleteByPatient(id);
         patientRepository.deleteById(id);
         patientRepository.flush();
         activityRepository.deleteByPatientId(id);

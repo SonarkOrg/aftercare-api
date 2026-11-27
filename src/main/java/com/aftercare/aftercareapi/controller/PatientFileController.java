@@ -22,9 +22,11 @@ public class PatientFileController {
     private final PatientContactService contacts;
     private final ActorResolver actors;
     private final AuditService audit;
+    private final DeskProbes probes;
 
     public PatientFileController(PatientService patientService, PatientFileService file, PatientContactService contacts,
-                                 ActorResolver actors, AuditService audit) {
+                                 ActorResolver actors, AuditService audit, DeskProbes probes) {
+        this.probes = probes;
         this.patientService = patientService;
         this.file = file;
         this.contacts = contacts;
@@ -49,9 +51,15 @@ public class PatientFileController {
     // ---- health number
 
     @PutMapping("/api/patients/{id:\\d+}/health-number")
-    public HealthNumberMaskedDTO setHealthNumber(@PathVariable Long id, @RequestBody HealthNumberRequest body,
-                                                 @AuthenticationPrincipal Jwt jwt) {
-        return file.setHealthNumber(id, body, actors.from(jwt));
+    public ResponseEntity<?> setHealthNumber(@PathVariable Long id, @RequestBody HealthNumberRequest body,
+                                             @AuthenticationPrincipal Jwt jwt) {
+        Actor actor = actors.from(jwt);
+        if (DeskProbes.validNumber(body == null ? null : body.healthNumber()) != null) {
+            // the 409 HEALTH_NUMBER_IN_USE names the files holding the number: a card lookup
+            var refused = probes.charge(actor, DeskLimiter.KIND_CARD);
+            if (refused.isPresent()) return refused.get();
+        }
+        return ResponseEntity.ok(probes.audited(actor, null, null, () -> file.setHealthNumber(id, body, actor)));
     }
 
     @DeleteMapping("/api/patients/{id:\\d+}/health-number")

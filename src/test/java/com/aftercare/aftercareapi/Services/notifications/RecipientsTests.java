@@ -44,4 +44,14 @@ class RecipientsTests {
         assertEquals("•••-•••-8750", Recipients.maskPhone("+442071838750"));
         assertFalse(Recipients.maskEmail("marie@example.com").contains("arie"));
     }
+
+    @Test
+    void aPatientWithoutAnEmailOrPhoneHasNoRecipientOnThatChannel() {
+        com.aftercare.aftercareapi.Models.Patient p = new com.aftercare.aftercareapi.Models.Patient();
+        assertTrue(Recipients.forChannel(com.aftercare.aftercareapi.Enums.NotificationChannel.EMAIL, p).isEmpty());
+        assertTrue(Recipients.forChannel(com.aftercare.aftercareapi.Enums.NotificationChannel.SMS, p).isEmpty());
+        p.setPhone("514-555-0100");
+        assertTrue(Recipients.forChannel(com.aftercare.aftercareapi.Enums.NotificationChannel.EMAIL, p).isEmpty());
+        assertEquals(Optional.of("+15145550100"), Recipients.forChannel(com.aftercare.aftercareapi.Enums.NotificationChannel.SMS, p));
+    }
 }

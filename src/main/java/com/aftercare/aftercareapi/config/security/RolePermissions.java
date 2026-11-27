@@ -19,11 +19,11 @@ public final class RolePermissions {
     static {
         MAP.put(AccessRole.ADMIN, EnumSet.allOf(Permission.class));
         EnumSet<Permission> clinician = EnumSet.of(PATIENT_READ, PATIENT_WRITE, CLINICAL_READ, CLINICAL_WRITE,
-                HEALTH_NUMBER_REVEAL, APPOINTMENT_READ, APPOINTMENT_WRITE, FORMS_READ, REPORTS_READ, STAFF_READ,
+                HEALTH_NUMBER_REVEAL, HEALTH_CARD_CAPTURE, APPOINTMENT_READ, APPOINTMENT_WRITE, FORMS_READ, REPORTS_READ, STAFF_READ,
                 SETTINGS_READ);
         MAP.put(AccessRole.PHYSICIAN, clinician);
         MAP.put(AccessRole.NURSE, EnumSet.copyOf(clinician));
-        MAP.put(AccessRole.RECEPTION, EnumSet.of(PATIENT_READ, PATIENT_WRITE, APPOINTMENT_READ, APPOINTMENT_WRITE,
+        MAP.put(AccessRole.RECEPTION, EnumSet.of(PATIENT_READ, PATIENT_WRITE, HEALTH_CARD_CAPTURE, APPOINTMENT_READ, APPOINTMENT_WRITE,
                 FORMS_READ, STAFF_READ, SETTINGS_READ));
     }
 

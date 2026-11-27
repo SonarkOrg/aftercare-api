@@ -8,11 +8,21 @@ import com.aftercare.aftercareapi.Enums.AuditResource;
 import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Models.Appointment;
 import com.aftercare.aftercareapi.Models.AppointmentIntake;
+import com.aftercare.aftercareapi.Enums.AppointmentType;
+import com.aftercare.aftercareapi.Enums.QuestionnairePurpose;
+import com.aftercare.aftercareapi.Enums.QuestionnaireStatus;
+import com.aftercare.aftercareapi.Enums.Specialty;
 import com.aftercare.aftercareapi.Models.Dto.ArrivalInfoDTO;
 import com.aftercare.aftercareapi.Models.Dto.ArrivalRowDTO;
 import com.aftercare.aftercareapi.Models.Dto.ArrivalsDTO;
 import com.aftercare.aftercareapi.Models.Dto.DeskPatientDTO;
+import com.aftercare.aftercareapi.Models.Dto.CardNoteDTO;
 import com.aftercare.aftercareapi.Models.Dto.DeskStateDTO;
+import com.aftercare.aftercareapi.Models.Dto.WalkInOptionDTO;
+import com.aftercare.aftercareapi.Models.Patient;
+import com.aftercare.aftercareapi.Models.QuestionnaireDefinition;
+import com.aftercare.aftercareapi.Repositories.PatientDuplicateFlagRepository;
+import com.aftercare.aftercareapi.Repositories.QuestionnaireDefinitionRepository;
 import com.aftercare.aftercareapi.Repositories.AppointmentIntakeRepository;
 import com.aftercare.aftercareapi.Repositories.AppointmentRepository;
 import org.slf4j.Logger;
@@ -24,6 +34,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -46,9 +57,14 @@ public class ArrivalService {
     private final ActorResolver actors;
     private final AuditService audit;
     private final Clock clock;
+    private final PatientDuplicateFlagRepository flags;
+    private final QuestionnaireDefinitionRepository questionnaires;
 
     public ArrivalService(AppointmentRepository appointments, AppointmentIntakeRepository intakes, ActivityService activity,
-                          ActorResolver actors, AuditService audit, Clock clock) {
+                          ActorResolver actors, AuditService audit, Clock clock, PatientDuplicateFlagRepository flags,
+                          QuestionnaireDefinitionRepository questionnaires) {
+        this.flags = flags;
+        this.questionnaires = questionnaires;
         this.appointments = appointments;
         this.intakes = intakes;
         this.activity = activity;
@@ -75,7 +91,10 @@ public class ArrivalService {
         Instant now = Instant.now(clock);
         LocalDate rowToday = today;
         Set<Long> have = withIntake;
-        List<ArrivalRowDTO> rows = found.stream().map(a -> row(a, have.contains(a.getId()), rowToday, now)).toList();
+        Set<Long> flagged = flaggedPatients(found);
+        List<ArrivalRowDTO> rows = found.stream()
+                .map(a -> row(a, have.contains(a.getId()), rowToday, now, flagged, relatedTo(a, found)))
+                .toList();
         int expected = 0;
         int toCheck = 0;
         int arrived = 0;
@@ -96,7 +115,7 @@ public class ArrivalService {
             }
         }
         return new ArrivalsDTO(day, day.equals(today), LocalDateTime.now(clock),
-                new ArrivalsDTO.Counts(expected, toCheck, arrived, walkIns, closed), rows);
+                new ArrivalsDTO.Counts(expected, toCheck, arrived, walkIns, closed), rows, walkInOptions());
     }
 
     @Transactional
@@ -125,6 +144,9 @@ public class ArrivalService {
         Appointment a = appointments.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Appointment not found"));
         Instant now = Instant.now(clock);
         requireOpenAndToday(a, now);
+        if (a.isWalkIn()) {
+            throw ApiException.invalidState("Walk-in arrival cannot be undone; undo the walk-in");
+        }
         if (a.getArrivedAt() != null) {
             a.setArrivedAt(null);
             a.setArrivalSource(null);
@@ -151,18 +173,94 @@ public class ArrivalService {
         }
     }
 
-    private ArrivalRowDTO rowOf(Appointment a, Instant now) {
-        return row(a, intakes.existsByAppointmentId(a.getId()), now.atZone(clock.getZone()).toLocalDate(), now);
+    /** The row of one appointment as the desk sees it now (used after a walk-in or a card note, in its own read transaction). */
+    @Transactional(readOnly = true)
+    public ArrivalRowDTO rowFor(Long id) {
+        Appointment a = appointments.findById(id).orElseThrow(() -> ApiException.notFound("Appointment not found"));
+        return rowOf(a, Instant.now(clock));
     }
 
-    private ArrivalRowDTO row(Appointment a, boolean hasIntake, LocalDate today, Instant now) {
-        DeskPatientDTO patient = DeskPatients.toDto(a.getPatient(), today);
+    private ArrivalRowDTO rowOf(Appointment a, Instant now) {
+        Instant start = a.getScheduledAt().atZone(clock.getZone()).toLocalDate().atStartOfDay(clock.getZone()).toInstant();
+        Instant end = a.getScheduledAt().atZone(clock.getZone()).toLocalDate().plusDays(1).atStartOfDay(clock.getZone()).toInstant();
+        List<Appointment> day = appointments.findByScheduledAtGreaterThanEqualAndScheduledAtLessThan(start, end);
+        return row(a, intakes.existsByAppointmentId(a.getId()), now.atZone(clock.getZone()).toLocalDate(), now,
+                flaggedPatients(List.of(a)), relatedTo(a, day));
+    }
+
+    private Set<Long> flaggedPatients(List<Appointment> list) {
+        List<Long> ids = list.stream().map(a -> a.getPatient().getId()).distinct().toList();
+        return new HashSet<>(flags.findPatientIdsWithOpenFlag(ids));
+    }
+
+    /**
+     * Family arrivals (spec 11.2): for an open appointment, the other open, not arrived appointments of the same day whose
+     * patient shares the phone, the e-mail (case-insensitive) or the last name with a start within 60 minutes; at most 4, by
+     * time. Computed from rows already loaded; no contact value leaves the server.
+     */
+    static List<Long> relatedTo(Appointment r, List<Appointment> day) {
+        if (!AppointmentService.isOpen(r.getStatus())) {
+            return List.of();
+        }
+        Patient rp = r.getPatient();
+        List<Long> out = new ArrayList<>();
+        day.stream()
+                .sorted(Comparator.comparing(Appointment::getScheduledAt).thenComparing(Appointment::getId))
+                .forEach(o -> {
+                    if (out.size() >= 4 || o.getId().equals(r.getId()) || o.getArrivedAt() != null
+                            || !AppointmentService.isOpen(o.getStatus()) || o.getPatient().getId().equals(rp.getId())) {
+                        return;
+                    }
+                    Patient op = o.getPatient();
+                    boolean samePhone = rp.getPhoneRev() != null && rp.getPhoneRev().equals(op.getPhoneRev());
+                    boolean sameEmail = rp.getEmail() != null && !rp.getEmail().isBlank() && op.getEmail() != null
+                            && rp.getEmail().trim().equalsIgnoreCase(op.getEmail().trim());
+                    boolean sameFamilyName = rp.getLastNameKey() != null && rp.getLastNameKey().equals(op.getLastNameKey())
+                            && Math.abs(java.time.Duration.between(r.getScheduledAt(), o.getScheduledAt()).toMinutes()) <= 60;
+                    if (samePhone || sameEmail || sameFamilyName) {
+                        out.add(o.getId());
+                    }
+                });
+        return List.copyOf(out);
+    }
+
+    /** The (type, specialty) pairs for which {@code forAppointment} would find an active pre-appointment questionnaire. */
+    private List<WalkInOptionDTO> walkInOptions() {
+        // one projection query per poll (was findAll() of every definition plus one lazy collection load each)
+        Set<AppointmentType> anySpecialty = new java.util.HashSet<>();
+        Set<String> exact = new java.util.HashSet<>();
+        for (Object[] row : questionnaires.typeSpecialtyPairs(QuestionnaireStatus.ACTIVE, QuestionnairePurpose.PRE_APPOINTMENT)) {
+            AppointmentType type = (AppointmentType) row[0];
+            Specialty specialty = (Specialty) row[1];
+            if (specialty == null) {
+                anySpecialty.add(type);
+            } else {
+                exact.add(type.name() + "|" + specialty.name());
+            }
+        }
+        List<WalkInOptionDTO> out = new ArrayList<>();
+        for (AppointmentType type : AppointmentType.values()) {
+            for (Specialty specialty : Specialty.values()) {
+                if (anySpecialty.contains(type) || exact.contains(type.name() + "|" + specialty.name())) {
+                    out.add(new WalkInOptionDTO(type, specialty));
+                }
+            }
+        }
+        return out;
+    }
+
+    private ArrivalRowDTO row(Appointment a, boolean hasIntake, LocalDate today, Instant now, Set<Long> flagged,
+                              List<Long> related) {
+        DeskPatientDTO patient = DeskPatients.toDto(a.getPatient(), today, flagged.contains(a.getPatient().getId()));
         DeskStateDTO desk = DeskStateCalculator.compute(a, hasIntake, patient);
         ArrivalInfoDTO arrival = a.getArrivedAt() == null ? null
                 : new ArrivalInfoDTO(a.getArrivedAt(), a.getArrivalSource(), a.getArrivedByName());
+        CardNoteDTO cardNote = a.getCardNote() == null ? null
+                : new CardNoteDTO(a.getCardNote(), a.getCardNoteAt(), a.getCardNoteByName());
+        String questionnaire = a.getQuestionnaire() == null ? "NONE" : (hasIntake ? "RECEIVED" : "MISSING");
         return new ArrivalRowDTO(a.getId(), LocalDateTime.ofInstant(a.getScheduledAt(), clock.getZone()),
                 a.getDurationMinutes(), a.getType(), a.getClinician(), a.getLocation(), a.getStatus(), a.isWalkIn(), patient,
-                hasIntake ? "RECEIVED" : "MISSING", AppointmentService.linkUsable(a, now, clock.getZone()), arrival, desk,
-                null, null);
+                questionnaire, a.getQuestionnaire() != null && AppointmentService.linkUsable(a, now, clock.getZone()), arrival, desk,
+                null, null, cardNote, related);
     }
 }

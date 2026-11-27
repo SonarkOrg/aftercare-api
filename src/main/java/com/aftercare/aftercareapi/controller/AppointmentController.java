@@ -103,6 +103,7 @@ public class AppointmentController {
     public ResponseEntity<NotificationDTO> sendLink(@PathVariable Long id,
                                                     @RequestBody(required = false) SendLinkRequest body,
                                                     @AuthenticationPrincipal Jwt jwt) {
+        appointmentService.requireQuestionnaire(id); // 404 first, then 409 for a walk-in without a questionnaire
         return ResponseEntity.accepted().body(notifications.sendAppointmentLink(id, body == null ? null : body.channel(), actors.from(jwt)));
     }
 

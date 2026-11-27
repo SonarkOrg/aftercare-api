@@ -83,16 +83,17 @@ Optional variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (defaults match docke
 
 ## Endpoints overview
 
-Staff endpoints need `Authorization: Bearer <JWT>` (Auth0, or the dev token in profile `local`). Errors are `{"status","error","message","fieldErrors"}`.
+Staff endpoints need `Authorization: Bearer <JWT>` (Auth0, or the dev token in profile `local`). Errors are `{"status","error","message","fieldErrors"}`, plus an optional `details` object when a guard has something to show (`POSSIBLE_DUPLICATE` and `HEALTH_NUMBER_IN_USE` carry `details.candidates`, `RATE_LIMITED` on the desk search carries `details.retryAfterSeconds`).
 
 | Area | Endpoints |
 | --- | --- |
 | Me | `GET /api/me` (identity, permissions and `uiLanguage`; `403 NOT_STAFF` for a login without an active staff member), `PUT /api/me/preferences` (`{"uiLanguage":"FR"|"EN"}`, own row only, any active role, not audited) |
-| Patients | `POST /api/patients/register`, `GET /api/patients` (with active follow-up and unresolved alert count; both `null` for reception), `GET/DELETE /api/patients/{id}` |
+| Patients | `POST /api/patients/register` (only first and last name are required; optional `?confirmNew=true`; with a date of birth a possible duplicate answers `409 POSSIBLE_DUPLICATE`), `GET /api/patients` (with active follow-up and unresolved alert count; both `null` for reception), `GET/DELETE /api/patients/{id}` |
+| Front desk, patients (phase 1B) | `POST /api/patients/search` (one of `healthNumber`, `query` and/or `dateOfBirth`, `phoneDigits`; `PATIENT_READ`, a number needs `HEALTH_CARD_CAPTURE`; always `POST`, never a number in a URL), `POST /api/patients/quick` (three fields create a file; optional card, `copyContactFrom`, `confirmNew`), `PUT/DELETE /api/patients/{id}/health-card` (attach a card, record its expiry, undo within 10 minutes; `HEALTH_CARD_CAPTURE`), `POST /api/patients/{id}/duplicate-flags`, `POST /api/patients/{id}/duplicate-flags/{flagId}/clear`, `GET /api/patients/duplicate-flags?status=OPEN` (flag only, never a merge) |
 | Contact preferences, notifications | `GET/PUT /api/patients/{id}/contact-preferences`, `GET /api/patients/{id}/notifications?page=&size=`, `POST /api/follow-ups/{id}/send-link`, `POST /api/appointments/{id}/send-link` (202) |
 | Follow-ups | `POST/GET /api/patients/{id}/follow-ups`, `POST /api/follow-ups/{id}/access-code`, `POST /api/follow-ups/{id}/close`, `GET /api/patients/{id}/check-ins` |
 | Alerts | `GET /api/alerts?status=`, `GET /api/patients/{id}/alerts`, `POST /api/alerts/{id}/acknowledge`, `POST /api/alerts/{id}/resolve` |
-| Appointments | `POST/GET /api/appointments`, `GET /api/appointments/metrics`, `GET /api/appointments/arrivals?date=` (the day's arrivals list, `APPOINTMENT_READ`), `POST/DELETE /api/appointments/{id}/arrival` (record or undo an arrival, `APPOINTMENT_WRITE`), `PUT /api/patients/{id}/contact-consent` (one-click GRANTED/WITHDRAWN, `PATIENT_WRITE`), `GET/PUT/DELETE /api/appointments/{id}`, `POST /api/appointments/{id}/access-code`, `/review`, `/status`, `GET /api/patients/{id}/appointments` |
+| Appointments | `POST/GET /api/appointments`, `GET /api/appointments/metrics`, `GET /api/appointments/arrivals?date=` (the day's arrivals list, `APPOINTMENT_READ`), `POST/DELETE /api/appointments/{id}/arrival` (record or undo an arrival, `APPOINTMENT_WRITE`), `PUT /api/patients/{id}/contact-consent` (one-click GRANTED/WITHDRAWN, `PATIENT_WRITE`), `POST /api/appointments/walk-in` and `POST /api/appointments/{id}/walk-in/undo` (a visit without an appointment, created already arrived; undo), `PUT /api/appointments/{id}/card-note` (`NOT_VALID_TODAY` or `NO_CARD`, for whoever bills), `GET/PUT/DELETE /api/appointments/{id}`, `POST /api/appointments/{id}/access-code` (the plaintext `accessCode` of this response and of `POST /api/appointments` is null for roles without `CLINICAL_READ`, EFVP A-44; walk-in responses never carry a code), `/review`, `/status`, `GET /api/patients/{id}/appointments` |
 | Forms | `GET /api/questionnaires`, `GET /api/questionnaires/{id}` |
 | Patient file | `PUT /api/patients/{id}`, `GET /api/patients/{id}/medical`, `PUT/DELETE /api/patients/{id}/health-number`, `POST .../health-number/reveal`, `POST/PUT/DELETE /api/patients/{id}/{allergies,medications,procedures,diagnoses}[/{itemId}]`, `GET/POST/PUT/DELETE /api/patients/{id}/emergency-contacts[/{contactId}]`, `GET/POST/DELETE /api/patients/{id}/care-team[/{assignmentId}]` |
 | Notes, timeline, audit | `GET /api/patients/{id}/timeline?category=&page=&size=`, `POST /api/patients/{id}/notes`, `PUT /api/notes/{id}`, `POST /api/notes/{id}/delete`, `GET /api/patients/{id}/audit?page=&size=&actorSub=`, `GET /api/audit?page=&size=&actorSub=&action=&patientId=&from=&to=` (administrators) |
@@ -108,7 +109,7 @@ Every `/api/**` route is guarded by the permission table in `AccessPolicy` (see 
 
 ## Patient file & privacy
 
-- **RAMQ number**: encrypted at the field level with AES-256-GCM (`PHI_ENCRYPTION_KEY`, patient id as AAD) with a masked copy stored next to it. It is revealed only by `POST /api/patients/{id}/health-number/reveal` with a mandatory reason, and every reveal is audited. Losing the key makes stored RAMQ numbers unrecoverable (re-enter them). Store the key in a secret manager, not next to DB backups.
+- **RAMQ number**: encrypted at the field level with AES-256-GCM (`PHI_ENCRYPTION_KEY`, patient id as AAD) with a masked copy stored next to it (from V8 the mask keeps only the last two characters, `•••• •••• ••12`: the other characters rebuilt the number from the birth date). "Find the file of this card" uses a **keyed blind index** (`patients.health_number_hash`, HMAC-SHA-256 of the normalized number under a key derived from `PHI_ENCRYPTION_KEY`; not unique, equality only, never returned or logged). The `HealthNumberIndexBackfill` runner fills it, and the search keys, for rows that predate them at every start (counts only in its log); rebuild it with `UPDATE patients SET health_number_hash = NULL` and a restart. A card is never stored as an image or a raw barcode payload; the expiry is stored as year and month. It is revealed only by `POST /api/patients/{id}/health-number/reveal` with a mandatory reason, and every reveal is audited. Losing the key makes stored RAMQ numbers unrecoverable (re-enter them). Store the key in a secret manager, not next to DB backups.
 - **Audit log** (`audit_events`): append-only, no foreign key to patients (rows survive patient deletion). It records file views, RAMQ reveals, document downloads, message views, audit-log views (first page only) and every change. Details never hold PHI values: only field names, categories, counts and reveal reasons. View events commit in their own transaction.
 - **Never logged**: RAMQ (plain, masked or encrypted), date of birth, message/note/reason bodies, document titles, filenames or bytes, allergy/medication/diagnosis text. Logs carry ids and counts only. Do not enable SQL or bind logging in shared config.
 - **Notes**: the author can edit for 15 minutes; afterwards immutable. "Entered in error" (author, with a reason) is a soft delete that keeps the body in the database.
@@ -158,6 +159,7 @@ Each staff member has an `accessRole` (what they may do) in addition to the exis
 | `PATIENT_DELETE` | yes | | | |
 | `CLINICAL_READ`, `CLINICAL_WRITE` (medical file, care team, follow-ups, check-ins, alerts, notes, documents, messages, appointment review) | yes | yes | yes | |
 | `HEALTH_NUMBER_REVEAL` (reason still mandatory) | yes | yes | yes | |
+| `HEALTH_CARD_CAPTURE` (search by health number, attach a card or its expiry from the front desk; never reads a number back) | yes | yes | yes | yes |
 | `APPOINTMENT_READ`, `APPOINTMENT_WRITE`, `FORMS_READ` | yes | yes | yes | yes |
 | `REPORTS_READ` | yes | yes | yes | |
 | `AUDIT_READ` (per-patient and global audit logs) | yes | | | |
@@ -178,6 +180,14 @@ RECEPTION redactions: the patient list hides the follow-up and the alert count (
 4. Unset `BOOTSTRAP_ADMIN_SUB`. (It is ignored anyway once any active administrator exists, so a forgotten variable cannot recreate an admin later.)
 
 **Last administrator.** The last active ADMIN cannot be demoted or deactivated (`409 LAST_ADMIN`, checked under a row lock). Deactivating yourself is allowed when another admin remains. Role changes are audited (`STAFF_ROLE_CHANGED`, detail `"NURSE->ADMIN"`). Only administrators can link logins, which also closes the old display-name spoofing issue.
+
+## Front desk: health card and search
+
+- **Limits are per instance.** `aftercare.desk.card-lookups-per-hour` (default 120, refill 2 per minute) and `aftercare.desk.searches-per-hour` (default 300, refill 5 per minute) limit `POST /api/patients/search` per staff member, in memory; `0` disables a limit. With N instances the effective limit is N times the value. Over a limit the answer is `429 RATE_LIMITED` with `Retry-After` and `details.retryAfterSeconds`; the first refusal of a staff member in a clock hour writes one `SEARCH_LIMIT_REACHED` audit row. A card lookup that finds nothing writes one audit row holding only a keyed probe hash, so repeated probing of one number can be found without storing it.
+- **No number in a response.** None of the desk endpoints returns a health number, its mask or a member named like one; `GET /api/patients/{id}/medical` (clinical roles) still shows the mask plus `cardExpiry`, `cardStatus` and `cardSeenAt`. Reception can attach a number to an empty file, or replace an infant's parent-card number with the infant's own, but can never reveal, replace or clear a number (that stays `CLINICAL_WRITE`).
+- **Scanner setup (keyboard mode).** Use a USB 2D imager in *keyboard wedge* mode (the scanner types the code into the focused field) with an **Enter suffix**, and point it at the search box of the Arrivals screen. Test it with **Caps Lock on**: the web app upper-cases and strips what it receives, and a scan must still be recognized. A scan is assumed to give the number only; what the barcode of each card generation really contains is unverified, so test real cards of both generations before relying on it. Typing the number always works.
+- **Access logs (later phases).** When the patient-facing pages are added, the access links live in request paths under `/api/public/q/`: drop those paths from reverse-proxy and application access logs.
+- **Clinical content and wording** (the walk-in questionnaire pairs, the card-expiry reminders, any fee wording) stay placeholders until a clinician and the privacy officer validate them.
 
 ## Staff UI language
 
@@ -200,6 +210,7 @@ src/main/resources/db/migration/common/V2__rbac.sql           (portable SQL, sha
                                        V5__retention.sql
                                        V6__staff_ui_language_and_fr_texts.sql
                                        V7__arrivals.sql
+                                       V8__health_card_and_desk.sql
 ```
 
 `spring.flyway.locations` is `classpath:db/migration/{vendor},classpath:db/migration/common`, so Postgres and H2 (the tests, in PostgreSQL mode) each get their own V1. A version lives either in `common` or in **every** vendor folder, never both.
@@ -233,7 +244,7 @@ DB_URL=jdbc:postgresql://127.0.0.1:55432/a_fly DB_USERNAME=postgres DB_PASSWORD=
   PHI_ENCRYPTION_KEY=$(openssl rand -base64 32) java -jar target/aftercare-api-*.jar --spring.flyway.target=1 --spring.jpa.hibernate.ddl-auto=none
 # 3. normalise and compare: the diff must contain only the flyway_schema_history table
 for d in a_hib a_fly; do pg_dump --schema-only --no-owner -h 127.0.0.1 -p 55432 -U postgres $d | grep -v -E '^--|restrict' | grep -v '^$' | sort > $d.sql; done; diff a_hib.sql a_fly.sql
-# 4. start this release (profile local) on a_fly: V2-V7 apply and `validate` passes
+# 4. start this release (profile local) on a_fly: V2-V8 apply and `validate` passes
 ```
 
 ## Jobs
@@ -273,7 +284,7 @@ The scheduled purge is **disabled by default** and runs in **dry-run** mode unti
 
 ## Public rate limits
 
-`/api/public/**` only, in memory with bounded LRU maps (10 000 keys each): 60 requests per minute per IP, 30 per minute per access code (keyed by the code's SHA-256, never the code), and failed lookups (404) per IP, 10 then 1 per minute. Over a limit the response is `429 RATE_LIMITED` ("Too many requests; try again later") with `Retry-After` (integer seconds) and `Cache-Control: no-store`; CORS exposes `Retry-After`. `X-Forwarded-For` is honoured only when the direct peer is in `RATE_LIMIT_TRUSTED_PROXIES` (IPs or CIDRs; the header is read right to left, skipping trusted proxies). Limits are per instance (N instances allow N times the limit) and the staff API is not rate limited in this release.
+`/api/public/**` only, in memory with bounded LRU maps (10 000 keys each): 60 requests per minute per IP, 30 per minute per access code (keyed by the code's SHA-256, never the code), and failed lookups (404) per IP, 10 then 1 per minute. Over a limit the response is `429 RATE_LIMITED` ("Too many requests; try again later") with `Retry-After` (integer seconds) and `Cache-Control: no-store`; CORS exposes `Retry-After`. `X-Forwarded-For` is honoured only when the direct peer is in `RATE_LIMIT_TRUSTED_PROXIES` (IPs or CIDRs; the header is read right to left, skipping trusted proxies). Limits are per instance (N instances allow N times the limit) and the staff API is not rate limited in this release, except the front-desk patient search (see [Front desk](#front-desk-health-card-and-search)).
 
 ## What you must provide before production
 

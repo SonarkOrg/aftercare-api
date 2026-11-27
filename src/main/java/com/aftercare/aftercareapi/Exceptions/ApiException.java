@@ -10,16 +10,23 @@ public class ApiException extends RuntimeException {
     private final HttpStatus status;
     private final String error;
     private final Map<String, String> fieldErrors;
+    private final Map<String, Object> details;
 
     public ApiException(HttpStatus status, String error, String message) {
         this(status, error, message, Map.of());
     }
 
     public ApiException(HttpStatus status, String error, String message, Map<String, String> fieldErrors) {
+        this(status, error, message, fieldErrors, null);
+    }
+
+    public ApiException(HttpStatus status, String error, String message, Map<String, String> fieldErrors,
+                        Map<String, Object> details) {
         super(message);
         this.status = status;
         this.error = error;
         this.fieldErrors = fieldErrors == null ? Map.of() : fieldErrors;
+        this.details = details;
     }
 
     public static ApiException notFound(String message) {
@@ -28,6 +35,11 @@ public class ApiException extends RuntimeException {
 
     public static ApiException conflict(String error, String message) {
         return new ApiException(HttpStatus.CONFLICT, error, message);
+    }
+
+    /** A guard that fires before any write; {@code details} (candidates, reason, ...) must not contain PHI values. */
+    public static ApiException conflict(String error, String message, Map<String, Object> details) {
+        return new ApiException(HttpStatus.CONFLICT, error, message, Map.of(), details);
     }
 
     public static ApiException forbidden(String error, String message) {
@@ -68,5 +80,10 @@ public class ApiException extends RuntimeException {
 
     public Map<String, String> getFieldErrors() {
         return fieldErrors;
+    }
+
+    /** Null when the exception carries no details. */
+    public Map<String, Object> getDetails() {
+        return details;
     }
 }

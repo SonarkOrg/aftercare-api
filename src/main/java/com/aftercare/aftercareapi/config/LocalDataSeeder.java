@@ -230,6 +230,7 @@ public class LocalDataSeeder implements ApplicationRunner {
             marie.setDateOfBirth(LocalDate.of(1968, 4, 12));
             marie.setHealthNumberEnc(crypto.encrypt("TREM68541212", marie.getId()));
             marie.setHealthNumberMasked(HealthNumbers.mask("TREM68541212"));
+            cardExpiry(marie, t.plusMonths(24), now); // valid: 24 months from today
             patients.save(marie);
             allergy(marie, "Penicillin", AllergySeverity.SEVERE, "Hives and throat swelling", now);
             allergy(marie, "Latex", AllergySeverity.MILD, "Skin irritation", now);
@@ -265,6 +266,7 @@ public class LocalDataSeeder implements ApplicationRunner {
             jean.setDateOfBirth(LocalDate.of(1959, 11, 3));
             jean.setHealthNumberEnc(crypto.encrypt("GAGJ59110312", jean.getId()));
             jean.setHealthNumberMasked(HealthNumbers.mask("GAGJ59110312"));
+            cardExpiry(jean, t.minusMonths(1), now); // expired last month (phase 1B desk scripts)
             patients.save(jean);
             medication(jean, "Apixaban", "2.5 mg", "twice daily", now);
             procedure(jean, "Total knee arthroplasty (right)", t.minusDays(1), bouchard, now);
@@ -284,6 +286,14 @@ public class LocalDataSeeder implements ApplicationRunner {
             noteCount += 1;
         }
         log.info("Seeded file data: staff=5 notes={} documents={} messages={}", noteCount, docCount, msgCount);
+    }
+
+    /** The card expiry of a seeded patient: year and month of {@code month}, source STAFF. The search keys and the number's blind index are filled by the backfill runner at the same startup. */
+    private static void cardExpiry(Patient p, LocalDate month, Instant now) {
+        p.setHealthCardExpiryYear(month.getYear());
+        p.setHealthCardExpiryMonth(month.getMonthValue());
+        p.setHealthCardExpirySource("STAFF");
+        p.setHealthCardExpirySetAt(now);
     }
 
     private StaffMember staff(String name, StaffRole role, AccessRole accessRole, String email, String sub, boolean active, Instant now) {

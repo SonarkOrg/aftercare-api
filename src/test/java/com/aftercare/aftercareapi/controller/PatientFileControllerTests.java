@@ -1,6 +1,7 @@
 package com.aftercare.aftercareapi.controller;
 
 import com.aftercare.aftercareapi.support.IntegrationTest;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
@@ -36,8 +37,9 @@ class PatientFileControllerTests extends IntegrationTest {
         assertEquals("1980-05-05", json(call(get("/api/patients/" + id))).get("dateOfBirth").asText());
         assertEquals(200, doPut("/api/patients/" + id, patientBody("Renamed", "1980-05-05")).getResponse().getStatus());
         List<Map<String, Object>> rows = auditRows(id);
-        assertEquals("dateOfBirth", rows.get(0).get("detail"));
-        assertEquals("lastName", rows.get(1).get("detail"));
+        assertEquals("source=form", rows.get(0).get("detail")); // registration is audited since phase 1B
+        assertEquals("dateOfBirth", rows.get(1).get("detail"));
+        assertEquals("lastName", rows.get(2).get("detail"));
         assertEquals(404, doPut("/api/patients/987654321", patientBody("X", null)).getResponse().getStatus());
     }
 
@@ -54,15 +56,18 @@ class PatientFileControllerTests extends IntegrationTest {
     @Test
     void healthNumberLifecycle() throws Exception {
         long id = newPatient();
+        // a number unique to this test: the same number on two files is refused (HEALTH_NUMBER_IN_USE) since phase 1B
+        String nam = uniqueNam();
+        String mask = "•••• •••• ••" + nam.substring(10);
         assertTrue(json(call(get("/api/patients/" + id + "/medical"))).get("healthNumberMasked").isNull());
 
-        MvcResult set = doPut("/api/patients/" + id + "/health-number", "{\"healthNumber\":\"trem 6854-1212\"}");
+        MvcResult set = doPut("/api/patients/" + id + "/health-number", "{\"healthNumber\":\"" + nam.substring(0, 4).toLowerCase() + " " + nam.substring(4, 8) + "-" + nam.substring(8) + "\"}");
         assertEquals(200, set.getResponse().getStatus());
-        assertEquals("TREM •••• ••12", json(set).get("healthNumberMasked").asText());
+        assertEquals(mask, json(set).get("healthNumberMasked").asText());
         String enc = jdbc.queryForObject("select health_number_enc from patients where id = ?", String.class, id);
         assertTrue(enc.startsWith("v1:"));
-        assertFalse(enc.contains("TREM68541212"));
-        assertEquals("TREM •••• ••12", json(call(get("/api/patients/" + id + "/medical"))).get("healthNumberMasked").asText());
+        assertFalse(enc.contains(nam));
+        assertEquals(mask, json(call(get("/api/patients/" + id + "/medical"))).get("healthNumberMasked").asText());
 
         MvcResult bad = doPut("/api/patients/" + id + "/health-number", "{\"healthNumber\":\"ZZZ9999\"}");
         assertEquals(400, bad.getResponse().getStatus());
@@ -73,12 +78,12 @@ class PatientFileControllerTests extends IntegrationTest {
         assertEquals(400, doPost("/api/patients/" + id + "/health-number/reveal", "{}").getResponse().getStatus());
         MvcResult reveal = doPost("/api/patients/" + id + "/health-number/reveal", "{\"reason\":\"Billing check\"}");
         assertEquals(200, reveal.getResponse().getStatus());
-        assertEquals("TREM68541212", json(reveal).get("healthNumber").asText());
+        assertEquals(nam, json(reveal).get("healthNumber").asText());
         assertEquals("no-store", reveal.getResponse().getHeader("Cache-Control"));
         Map<String, Object> row = auditRows(id).stream().filter(x -> "HEALTH_NUMBER_REVEALED".equals(x.get("action"))).findFirst().orElseThrow();
         assertEquals("reason: Billing check", row.get("detail"));
         for (Map<String, Object> a : auditRows(id)) {
-            assertFalse(String.valueOf(a.get("detail")).contains("TREM6854"));
+            assertFalse(String.valueOf(a.get("detail")).contains(nam.substring(0, 8)));
         }
 
         assertEquals(204, call(delete("/api/patients/" + id + "/health-number")).getResponse().getStatus());
@@ -96,5 +101,66 @@ class PatientFileControllerTests extends IntegrationTest {
         long missing = 987654321L;
         assertEquals(404, call(get("/api/patients/" + missing + "/medical")).getResponse().getStatus());
         assertEquals(0, jdbc.queryForObject("select count(*) from audit_events where patient_id = ?", Long.class, missing));
+    }
+
+    @Test
+    void clinicalSetMaintainsTheBlindIndexAndTheSetFieldsAndDeleteClearsEverything() throws Exception {
+        long id = newPatient();
+        String nam = uniqueNam();
+        MvcResult set = doPut("/api/patients/" + id + "/health-number", "{\"healthNumber\":\"" + nam + "\"}");
+        assertEquals(200, set.getResponse().getStatus());
+        java.util.Map<String, Object> row = jdbc.queryForMap("select health_number_hash, health_number_set_source, health_number_set_by_sub, health_number_set_at, health_number_shared_reason from patients where id = ?", id);
+        assertEquals(64, ((String) row.get("health_number_hash")).length());
+        assertEquals("CLINICAL", row.get("health_number_set_source"));
+        assertEquals("auth0|nurse-a", row.get("health_number_set_by_sub"));
+        assertNotNull(row.get("health_number_set_at"));
+        assertNull(row.get("health_number_shared_reason"));
+        // the clinical audit row keeps its null detail
+        assertNull(jdbc.queryForObject("select detail from audit_events where patient_id = ? and action = 'HEALTH_NUMBER_SET'", String.class, id));
+
+        // desk attributes that the clinical delete must clear too
+        jdbc.update("update patients set health_card_expiry_year = 2028, health_card_expiry_month = 2, health_card_expiry_source = 'STAFF', "
+                + "health_card_seen_at = now(), health_card_seen_by_sub = 'x', health_number_shared_reason = 'OTHER' where id = ?", id);
+        assertEquals(204, call(delete("/api/patients/" + id + "/health-number")).getResponse().getStatus());
+        java.util.Map<String, Object> cleared = jdbc.queryForMap("select health_number_enc, health_number_masked, health_number_hash, health_number_set_source, health_number_shared_reason, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source, health_card_seen_at, health_card_seen_by_sub from patients where id = ?", id);
+        for (var e : cleared.entrySet()) {
+            assertNull(e.getValue(), e.getKey());
+        }
+    }
+
+    @Test
+    void clinicalSetOfANumberOnAnotherFileAnswers409UnlessASharedReasonIsGiven() throws Exception {
+        long a = newPatient();
+        long b = newPatient();
+        String nam = uniqueNam();
+        assertEquals(200, doPut("/api/patients/" + a + "/health-number", "{\"healthNumber\":\"" + nam + "\"}").getResponse().getStatus());
+        MvcResult r = doPut("/api/patients/" + b + "/health-number", "{\"healthNumber\":\"" + nam + "\"}");
+        assertEquals(409, r.getResponse().getStatus());
+        assertEquals("HEALTH_NUMBER_IN_USE", json(r).get("error").asText());
+        assertEquals(a, json(r).get("details").get("candidates").get(0).get("patient").get("id").asLong());
+        assertFalse(r.getResponse().getContentAsString().contains(nam));
+        assertNull(jdbc.queryForObject("select health_number_enc from patients where id = ?", String.class, b));
+        // setting the same number on its own file again is not "in use"
+        assertEquals(200, doPut("/api/patients/" + a + "/health-number", "{\"healthNumber\":\"" + nam + "\"}").getResponse().getStatus());
+
+        MvcResult ok = doPut("/api/patients/" + b + "/health-number", "{\"healthNumber\":\"" + nam + "\",\"sharedCardReason\":\"OTHER\"}");
+        assertEquals(200, ok.getResponse().getStatus(), ok.getResponse().getContentAsString());
+        assertEquals("OTHER", jdbc.queryForObject("select health_number_shared_reason from patients where id = ?", String.class, b));
+        assertEquals("kind=HEALTH_NUMBER; reason=OTHER", jdbc.queryForObject("select detail from audit_events where patient_id = ? and action = 'DUPLICATE_OVERRIDDEN'", String.class, b));
+    }
+
+    @Test
+    void medicalCarriesTheCardExpiryStatusAndSeenTime() throws Exception {
+        long id = newPatient();
+        JsonNode none = json(call(get("/api/patients/" + id + "/medical")));
+        assertTrue(none.get("cardExpiry").isNull());
+        assertEquals("NONE", none.get("cardStatus").asText());
+        assertEquals(200, doPut("/api/patients/" + id + "/health-number", "{\"healthNumber\":\"" + uniqueNam() + "\"}").getResponse().getStatus());
+        assertEquals("UNKNOWN", json(call(get("/api/patients/" + id + "/medical"))).get("cardStatus").asText());
+        jdbc.update("update patients set health_card_expiry_year = 2027, health_card_expiry_month = 3, health_card_seen_at = now() where id = ?", id);
+        JsonNode m = json(call(get("/api/patients/" + id + "/medical")));
+        assertEquals("2027-03", m.get("cardExpiry").asText());
+        assertEquals("OK", m.get("cardStatus").asText());
+        assertFalse(m.get("cardSeenAt").isNull());
     }
 }

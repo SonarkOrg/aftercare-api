@@ -20,6 +20,9 @@ public interface AppointmentRepository extends JpaRepository<Appointment, Long> 
     @EntityGraph(attributePaths = {"patient", "questionnaire"})
     List<Appointment> findByScheduledAtGreaterThanEqualAndScheduledAtLessThan(Instant from, Instant to);
 
+    /** Appointments of the given patients in [from, to); the caller filters the status. Used by the desk search. */
+    List<Appointment> findByPatientIdInAndScheduledAtGreaterThanEqualAndScheduledAtLessThan(Collection<Long> patientIds, Instant from, Instant to);
+
     @EntityGraph(attributePaths = {"patient", "questionnaire"})
     List<Appointment> findByPatientId(Long patientId);
 

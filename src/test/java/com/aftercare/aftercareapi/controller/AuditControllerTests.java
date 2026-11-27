@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 
 class AuditControllerTests extends IntegrationTest {
 
-    private static final String RAMQ = "TREM68541212";
+    private final String RAMQ = uniqueNam();
     private static final String NOTE_BODY = "Confidential note text 9981";
     private static final String FILENAME = "secret-filename-xyz.pdf";
 

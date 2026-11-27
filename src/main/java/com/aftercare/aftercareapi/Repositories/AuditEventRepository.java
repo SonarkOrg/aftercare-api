@@ -1,5 +1,7 @@
 package com.aftercare.aftercareapi.Repositories;
 
+import com.aftercare.aftercareapi.Enums.AuditAction;
+
 import com.aftercare.aftercareapi.Enums.*;
 import com.aftercare.aftercareapi.Models.*;
 import org.springframework.data.domain.Pageable;
@@ -16,4 +18,8 @@ public interface AuditEventRepository extends Repository<AuditEvent, Long> {
     <S extends AuditEvent> List<S> saveAll(Iterable<S> events);
 
     Slice<AuditEvent> findByPatientIdOrderByOccurredAtDescIdDesc(Long patientId, Pageable pageable);
+
+    /** Used by the desk card undo: was the number replaced (infant rule) at or after {@code since}? */
+    boolean existsByPatientIdAndActionAndDetailAndOccurredAtGreaterThanEqual(Long patientId, AuditAction action, String detail,
+                                                                            java.time.Instant since);
 }

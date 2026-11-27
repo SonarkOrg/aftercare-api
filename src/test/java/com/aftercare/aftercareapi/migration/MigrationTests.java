@@ -24,9 +24,9 @@ class MigrationTests extends IntegrationTest {
     Flyway flyway;
 
     @Test
-    void v1ToV7AreAppliedSuccessfully() {
+    void v1ToV8AreAppliedSuccessfully() {
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
         for (MigrationInfo m : applied) {
             assertTrue(m.getState().isApplied() && !m.getState().isFailed(), m.getVersion() + " " + m.getState());
         }
@@ -128,6 +128,55 @@ class MigrationTests extends IntegrationTest {
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "update appointments set arrived_at = ?, arrival_source = 'FAX' where id = ?", Timestamp.from(Instant.parse("2026-10-14T16:00:00Z")), a));
         jdbc.update("update appointments set arrived_at = ?, arrival_source = 'DESK' where id = ?", Timestamp.from(Instant.parse("2026-10-14T16:00:00Z")), a);
+    }
+
+    @Test
+    void v8RewritesAV7MaskToTheLastTwoCharacters() throws Exception {
+        String url = "jdbc:h2:mem:v8mask" + uniq() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1";
+        String[] locations = {"classpath:db/migration/h2", "classpath:db/migration/common"};
+        Flyway.configure().dataSource(url, "sa", "").locations(locations).target("7").load().migrate();
+        try (var con = java.sql.DriverManager.getConnection(url, "sa", "")) {
+            con.createStatement().executeUpdate("insert into patients (first_name, last_name, health_number_masked) values ('Zzz-Test', 'V7', 'TREM \u2022\u2022\u2022\u2022 \u2022\u202212')");
+            con.createStatement().executeUpdate("insert into patients (first_name, last_name) values ('Zzz-Test', 'NoCard')");
+            Flyway.configure().dataSource(url, "sa", "").locations(locations).load().migrate();
+            var rs = con.createStatement().executeQuery("select last_name, health_number_masked from patients order by id");
+            assertTrue(rs.next());
+            assertEquals("\u2022\u2022\u2022\u2022 \u2022\u2022\u2022\u2022 \u2022\u202212", rs.getString(2));
+            assertTrue(rs.next());
+            assertNull(rs.getString(2), "a file without a number stays without a mask");
+        }
+    }
+
+    @Test
+    void v8ConstraintsHold() throws Exception {
+        java.sql.Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        for (String action : List.of("PATIENT_CREATED", "PATIENT_SEARCHED", "HEALTH_CARD_UPDATED", "DUPLICATE_OVERRIDDEN",
+                "DUPLICATE_FLAGGED", "DUPLICATE_FLAG_CLEARED", "SEARCH_LIMIT_REACHED", "APPOINTMENT_CARD_NOTED", "APPOINTMENT_ARRIVED", "ACCESS_LINK_ISSUED")) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type, probe_hash) values (?, 'm', ?, 'PATIENT', ?)",
+                    now, action, "0".repeat(64));
+        }
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'NOPE', 'PATIENT')", now));
+        long p = newPatient();
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update patients set health_card_expiry_year = 2027 where id = ?", p));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update patients set health_card_expiry_year = 1999, health_card_expiry_month = 3 where id = ?", p));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update patients set health_card_expiry_year = 2027, health_card_expiry_month = 13 where id = ?", p));
+        jdbc.update("update patients set health_card_expiry_year = 2027, health_card_expiry_month = 3, health_card_expiry_source = 'STAFF', "
+                + "health_number_set_source = 'DESK', health_number_shared_reason = 'OTHER' where id = ?", p);
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update patients set health_number_set_source = 'FAX' where id = ?", p));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update patients set health_number_shared_reason = 'NOPE' where id = ?", p));
+        long a = newAppointment(p, "GENERAL_CONSULT", "ORTHOPEDIC_SURGERY", "2026-10-20T10:00:00").get("appointment").get("id").asLong();
+        jdbc.update("update appointments set card_note = 'NO_CARD' where id = ?", a);
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update appointments set card_note = 'LOST' where id = ?", a));
+        // a walk-in may have no questionnaire
+        jdbc.update("update appointments set questionnaire_id = null where id = ?", a);
+        // duplicate flags: ordered pair, known status
+        jdbc.update("insert into patient_duplicate_flags (patient_id, other_patient_id, status, flagged_at, flagged_by_sub) values (1, 2, 'OPEN', ?, 'm')", now);
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into patient_duplicate_flags (patient_id, other_patient_id, status, flagged_at, flagged_by_sub) values (5, 3, 'OPEN', ?, 'm')", now));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into patient_duplicate_flags (patient_id, other_patient_id, status, flagged_at, flagged_by_sub) values (3, 5, 'DONE', ?, 'm')", now));
+        jdbc.update("delete from patient_duplicate_flags where patient_id = 1 and other_patient_id = 2");
     }
 
     @Test

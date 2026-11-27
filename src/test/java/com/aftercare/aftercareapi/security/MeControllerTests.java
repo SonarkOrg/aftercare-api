@@ -18,12 +18,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class MeControllerTests extends IntegrationTest {
 
     private static final List<String> ALL = List.of("PATIENT_READ", "PATIENT_WRITE", "PATIENT_DELETE", "CLINICAL_READ",
-            "CLINICAL_WRITE", "HEALTH_NUMBER_REVEAL", "APPOINTMENT_READ", "APPOINTMENT_WRITE", "FORMS_READ", "REPORTS_READ",
+            "CLINICAL_WRITE", "HEALTH_NUMBER_REVEAL", "HEALTH_CARD_CAPTURE", "APPOINTMENT_READ", "APPOINTMENT_WRITE", "FORMS_READ", "REPORTS_READ",
             "AUDIT_READ", "STAFF_READ", "STAFF_MANAGE", "SETTINGS_READ", "SETTINGS_MANAGE");
     private static final List<String> CLINICAL = List.of("PATIENT_READ", "PATIENT_WRITE", "CLINICAL_READ", "CLINICAL_WRITE",
-            "HEALTH_NUMBER_REVEAL", "APPOINTMENT_READ", "APPOINTMENT_WRITE", "FORMS_READ", "REPORTS_READ", "STAFF_READ",
+            "HEALTH_NUMBER_REVEAL", "HEALTH_CARD_CAPTURE", "APPOINTMENT_READ", "APPOINTMENT_WRITE", "FORMS_READ", "REPORTS_READ", "STAFF_READ",
             "SETTINGS_READ");
-    private static final List<String> RECEPTION = List.of("PATIENT_READ", "PATIENT_WRITE", "APPOINTMENT_READ",
+    private static final List<String> RECEPTION = List.of("PATIENT_READ", "PATIENT_WRITE", "HEALTH_CARD_CAPTURE", "APPOINTMENT_READ",
             "APPOINTMENT_WRITE", "FORMS_READ", "STAFF_READ", "SETTINGS_READ");
 
     private static List<String> list(JsonNode n) {

@@ -21,7 +21,7 @@ public record AppointmentDetailDTO(Long id, Long patientId, String patientFirstN
                                    Instant accessLinkIssuedAt, Instant reviewedAt, String reviewedBy,
                                    Instant createdAt, String createdBy, Instant updatedAt,
                                    Instant arrivedAt, ArrivalSource arrivalSource, boolean walkIn, String arrivedByName, IntakeDTO intake,
-                                   boolean intakeRedacted) {
+                                   boolean intakeRedacted, CardNoteDTO cardNote) {
 
     /** {@code arrivedByName} is the staff member who recorded the arrival (« Noté par », §7.9); null when not arrived. */
     public static AppointmentDetailDTO from(AppointmentDTO a, String arrivedByName, IntakeDTO intake, boolean intakeRedacted) {
@@ -30,6 +30,6 @@ public record AppointmentDetailDTO(Long id, Long patientId, String patientFirstN
                 a.scheduledAt(), a.durationMinutes(), a.location(), a.clinician(), a.status(),
                 a.questionnaireMissing(), a.intakeSubmittedAt(), a.flagCount(), a.accessLinkIssuedAt(),
                 a.reviewedAt(), a.reviewedBy(), a.createdAt(), a.createdBy(), a.updatedAt(),
-                a.arrivedAt(), a.arrivalSource(), a.walkIn(), a.arrivedAt() == null ? null : arrivedByName, intake, intakeRedacted);
+                a.arrivedAt(), a.arrivalSource(), a.walkIn(), a.arrivedAt() == null ? null : arrivedByName, intake, intakeRedacted, a.cardNote());
     }
 }

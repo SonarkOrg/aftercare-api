@@ -53,11 +53,21 @@ class ArrivalRedactionTests extends IntegrationTest {
             String body = r.getResponse().getContentAsString();
             JsonNode tree = json(r);
             Set<String> names = new HashSet<>();
+            // phase 1B: walkInOptions (a list of {type, specialty} pairs that have a questionnaire) is the one documented member
+            // that names a specialty; it describes the clinic, not a patient. Everything else is checked as before.
+            JsonNode options = tree.get("walkInOptions");
+            for (JsonNode o : options) {
+                Set<String> optionKeys = new HashSet<>();
+                o.fieldNames().forEachRemaining(optionKeys::add);
+                assertEquals(Set.of("type", "specialty"), optionKeys, role + " walkInOptions shape");
+            }
+            ((com.fasterxml.jackson.databind.node.ObjectNode) tree).remove("walkInOptions");
             keys(tree, names);
             for (String f : FORBIDDEN) {
                 assertFalse(names.contains(f), role + " sees member " + f);
             }
             names.forEach(n -> assertFalse(n.toLowerCase().contains("health"), role + " sees member " + n));
+            body = tree.toString();
             assertFalse(body.toUpperCase().contains("TREM") || body.contains("••") || body.contains("6203"), role + " sees a health number");
             assertFalse(body.contains("Eliquis"), role + " sees an intake answer");
             assertFalse(body.contains("ORTHOPEDIC_SURGERY"), role + " sees the specialty");

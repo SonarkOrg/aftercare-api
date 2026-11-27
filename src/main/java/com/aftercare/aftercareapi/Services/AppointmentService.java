@@ -10,9 +10,11 @@ import com.aftercare.aftercareapi.Models.Dto.AppointmentDTO;
 import com.aftercare.aftercareapi.Models.Dto.AppointmentDetailDTO;
 import com.aftercare.aftercareapi.Models.Dto.AppointmentMetricsDTO;
 import com.aftercare.aftercareapi.Models.Dto.AppointmentWithCodeDTO;
+import com.aftercare.aftercareapi.Models.Dto.CardNoteDTO;
 import com.aftercare.aftercareapi.Models.Dto.CreateAppointmentRequest;
 import com.aftercare.aftercareapi.Models.Dto.IntakeDTO;
 import com.aftercare.aftercareapi.Models.Dto.UpdateAppointmentRequest;
+import com.aftercare.aftercareapi.Models.Dto.WalkInRequest;
 import com.aftercare.aftercareapi.Models.Patient;
 import com.aftercare.aftercareapi.Models.QuestionnaireDefinition;
 import com.aftercare.aftercareapi.Models.ReadinessFlag;
@@ -126,6 +128,7 @@ public class AppointmentService {
 
     @Transactional
     public AppointmentWithCodeDTO create(CreateAppointmentRequest req, String actor) {
+        rejectHealthNumberShaped("clinician", req.clinician());
         Patient patient = patientRepository.findById(req.patientId()).orElseThrow(PatientNotFoundException::new);
         Instant now = Instant.now(clock);
         Instant scheduled = toInstant(req.scheduledAt());
@@ -153,7 +156,7 @@ public class AppointmentService {
                 ActivityTexts.appointmentCreated(a.getType(), DATE_TIME.format(toLocal(scheduled))));
         triggers.appointmentCreated(patient.getId(), a.getId());
         log.info("Created appointment {} for patient {}", a.getId(), patient.getId());
-        return new AppointmentWithCodeDTO(toDto(a, null, accessLinkService.issuedAtForAppointment(a.getId()), now), code);
+        return new AppointmentWithCodeDTO(toDto(a, null, accessLinkService.issuedAtForAppointment(a.getId()), now), codeFor(code));
     }
 
     @Transactional(readOnly = true)
@@ -235,6 +238,7 @@ public class AppointmentService {
 
     @Transactional
     public AppointmentDTO update(Long id, UpdateAppointmentRequest req, String actor) {
+        rejectHealthNumberShaped("clinician", req.clinician());
         Appointment a = find(id);
         if (!OPEN_STATUSES.contains(a.getStatus())) {
             throw ApiException.invalidState("Appointment can no longer be changed");
@@ -285,19 +289,147 @@ public class AppointmentService {
             // the patient is at the clinic: deleting would drop them from the arrivals list with no trace but the log
             throw ApiException.invalidState("Undo the arrival before deleting the appointment");
         }
+        removeAppointment(a, actor);
+    }
+
+    private void removeAppointment(Appointment a, String actor) {
         recordStaff(a, ActivityKind.APPOINTMENT_DELETED, Instant.now(clock), actor,
                 Texts.humanize(a.getType()) + " on " + DATE.format(toLocal(a.getScheduledAt())) + " deleted",
                 ActivityTexts.appointmentDeleted(a.getType(), DATE.format(toLocal(a.getScheduledAt()))));
-        accessLinkService.deleteForAppointment(id);
+        accessLinkService.deleteForAppointment(a.getId());
         appointmentRepository.delete(a);
         appointmentRepository.flush();
-        log.info("Deleted appointment {}", id);
+        log.info("Deleted appointment {}", a.getId());
+    }
+
+    // ---- desk: walk-in, walk-in undo, card note (spec 11.3)
+
+    /**
+     * A patient standing at the desk without an appointment: the appointment starts now, is already arrived and, when a
+     * questionnaire is active for the pair, gets an access link. Without one it is created with no questionnaire and no
+     * link. It never goes through {@link #create} (no "future" rule, no 409) and never triggers the automated notifications.
+     * Returns the appointment id; the caller builds the arrivals row.
+     */
+    @Transactional
+    public Long createWalkIn(WalkInRequest req, Actor actor) {
+        rejectHealthNumberShaped("clinician", req.clinician());
+        Patient patient = patientRepository.findById(req.patientId()).orElseThrow(PatientNotFoundException::new);
+        Instant now = Instant.now(clock);
+        String actorName = actors.nameForSub(actor.sub());
+        QuestionnaireDefinition def = registry.forAppointment(req.type(), req.specialty()).orElse(null);
+        Appointment a = appointmentRepository.saveAndFlush(Appointment.builder()
+                .patient(patient)
+                .type(req.type())
+                .specialty(req.specialty())
+                .questionnaire(def)
+                .scheduledAt(now.truncatedTo(ChronoUnit.MINUTES))
+                .durationMinutes(req.durationMinutes() == null ? 30 : req.durationMinutes())
+                .clinician(blankToNull(req.clinician()))
+                .status(AppointmentStatus.SCHEDULED)
+                .walkIn(true)
+                .arrivedAt(now)
+                .arrivalSource(ArrivalSource.DESK)
+                .arrivedBySub(actor.sub())
+                .arrivedByName(actorName)
+                .createdAt(now)
+                .createdBy(actor.sub())
+                .updatedAt(now)
+                .build());
+        if (def != null) {
+            accessLinkService.issueForAppointment(a, actor.sub());
+            audit.recordChange(actor, AuditAction.ACCESS_LINK_ISSUED, patient.getId(), AuditResource.APPOINTMENT, a.getId(),
+                    "source=walk-in");
+        }
+        activity.record(patient.getId(), ActivityKind.APPOINTMENT_CREATED, now, ActorType.STAFF, actor.sub(), actorName,
+                a.getId(), null, "Walk-in · " + Texts.humanize(a.getType()),
+                "Sans rendez-vous · " + ActivityTexts.type(a.getType()));
+        activity.record(patient.getId(), ActivityKind.APPOINTMENT_ARRIVED, now, ActorType.STAFF, actor.sub(), actorName,
+                a.getId(), null, "Arrived at reception", ActivityTexts.appointmentArrived());
+        audit.recordChange(actor, AuditAction.APPOINTMENT_ARRIVED, patient.getId(), AuditResource.APPOINTMENT, a.getId(),
+                "source=DESK; walk-in");
+        log.info("Walk-in appointment {} created for patient {}", a.getId(), patient.getId());
+        return a.getId();
+    }
+
+    /** Undo of a mistaken walk-in: removed when nothing was submitted, otherwise cancelled. Returns REMOVED or CANCELLED. */
+    @Transactional
+    public String undoWalkIn(Long id, Actor actor) {
+        Appointment a = appointmentRepository.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Appointment not found"));
+        Instant now = Instant.now(clock);
+        if (!a.isWalkIn() || !OPEN_STATUSES.contains(a.getStatus()) || !isToday(a, now)) {
+            throw ApiException.invalidState("Not a walk-in of today");
+        }
+        boolean removable = a.getStatus() == AppointmentStatus.SCHEDULED && !intakeRepository.existsByAppointmentId(id);
+        audit.recordChange(actor, AuditAction.APPOINTMENT_ARRIVAL_UNDONE, a.getPatient().getId(), AuditResource.APPOINTMENT, id,
+                removable ? "walk-in; removed" : "walk-in; cancelled");
+        if (removable) {
+            removeAppointment(a, actor.sub());
+            return "REMOVED";
+        }
+        AppointmentStatus old = a.getStatus();
+        a.setStatus(AppointmentStatus.CANCELLED);
+        a.setUpdatedAt(now);
+        appointmentRepository.saveAndFlush(a);
+        recordStatusChange(a, old, now, actor.sub());
+        return "CANCELLED";
+    }
+
+    /** The billing marker: only on an arrived, open appointment of today; {@code note} null clears it. */
+    @Transactional
+    public void setCardNote(Long id, CardNote note, Actor actor) {
+        Appointment a = appointmentRepository.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Appointment not found"));
+        Instant now = Instant.now(clock);
+        if (!OPEN_STATUSES.contains(a.getStatus()) || !isToday(a, now) || a.getArrivedAt() == null) {
+            throw ApiException.invalidState("A card note can only be set on an arrived appointment of today");
+        }
+        if (note == null) {
+            a.setCardNote(null);
+            a.setCardNoteAt(null);
+            a.setCardNoteByName(null);
+        } else {
+            a.setCardNote(note);
+            a.setCardNoteAt(now);
+            a.setCardNoteByName(actors.nameForSub(actor.sub()));
+        }
+        a.setUpdatedAt(now);
+        appointmentRepository.saveAndFlush(a);
+        audit.recordChange(actor, AuditAction.APPOINTMENT_CARD_NOTED, a.getPatient().getId(), AuditResource.APPOINTMENT, id,
+                note == null ? "note=cleared" : "note=" + note.name());
+    }
+
+    /** POST send-link needs a questionnaire: a walk-in created without one has no link to send. */
+    @Transactional(readOnly = true)
+    public void requireQuestionnaire(Long id) {
+        requireQuestionnaire(find(id));
+    }
+
+    private static void requireQuestionnaire(Appointment a) {
+        if (a.getQuestionnaire() == null) {
+            throw ApiException.invalidState("No questionnaire for this appointment");
+        }
+    }
+
+    private boolean isToday(Appointment a, Instant now) {
+        return a.getScheduledAt().atZone(clock.getZone()).toLocalDate().equals(now.atZone(clock.getZone()).toLocalDate());
+    }
+
+    /** A-44: the plaintext link code only leaves the server for callers who may read clinical data; the others send the link. */
+    private static String codeFor(String code) {
+        return CurrentStaff.has(Permission.CLINICAL_READ) ? code : null;
+    }
+
+    /** The clinician name is free text: a health number pasted into it must not be stored (spec 3.1.12). */
+    private static void rejectHealthNumberShaped(String field, String value) {
+        if (HealthNumbers.looksLikeHealthNumber(value)) {
+            throw ApiException.validation(field, "looks like a health number");
+        }
     }
 
     @Transactional
     public AppointmentWithCodeDTO regenerateCode(Long id, Actor actor) {
         Appointment a = appointmentRepository.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Appointment not found"));
         Instant now = Instant.now(clock);
+        requireQuestionnaire(a);
         if (a.getStatus() != AppointmentStatus.SCHEDULED || !linkUsable(a, now, clock.getZone())) {
             throw ApiException.invalidState("Access link cannot be regenerated");
         }
@@ -305,7 +437,7 @@ public class AppointmentService {
         audit.recordChange(actor, AuditAction.ACCESS_LINK_ISSUED, a.getPatient().getId(), AuditResource.APPOINTMENT, a.getId(),
                 "source=regenerate");
         log.info("Regenerated access link for appointment {}", id);
-        return new AppointmentWithCodeDTO(single(a, now), code);
+        return new AppointmentWithCodeDTO(single(a, now), codeFor(code));
     }
 
     @Transactional
@@ -426,7 +558,7 @@ public class AppointmentService {
     }
 
     public static boolean questionnaireMissing(Appointment a, boolean hasIntake, Instant now) {
-        return a.getStatus() == AppointmentStatus.SCHEDULED && !hasIntake
+        return a.getQuestionnaire() != null && a.getStatus() == AppointmentStatus.SCHEDULED && !hasIntake
                 && !now.isBefore(a.getScheduledAt().minus(MISSING_WINDOW));
     }
 
@@ -476,18 +608,20 @@ public class AppointmentService {
 
     private AppointmentDTO toDto(Appointment a, AppointmentIntake intake, Instant issuedAt, Instant now) {
         Patient p = a.getPatient();
-        QuestionnaireDefinition q = a.getQuestionnaire();
+        QuestionnaireDefinition q = a.getQuestionnaire(); // null for a walk-in created without a questionnaire
+        CardNoteDTO cardNote = a.getCardNote() == null ? null
+                : new CardNoteDTO(a.getCardNote(), a.getCardNoteAt(), a.getCardNoteByName());
         // The specialty is surgery information: withheld from callers without CLINICAL_READ (as the patient list does for
         // activeFollowUp). Reception still schedules by type; the field is present and null.
         Specialty specialty = CurrentStaff.has(Permission.CLINICAL_READ) ? a.getSpecialty() : null;
         return new AppointmentDTO(a.getId(), p.getId(), p.getFirstName(), p.getLastName(), a.getType(), specialty,
-                q.getId(), q.getUrl(), q.getVersion(), toLocal(a.getScheduledAt()), a.getDurationMinutes(),
+                q == null ? null : q.getId(), q == null ? null : q.getUrl(), q == null ? null : q.getVersion(), toLocal(a.getScheduledAt()), a.getDurationMinutes(),
                 a.getLocation(), a.getClinician(), a.getStatus(),
                 questionnaireMissing(a, intake != null, now),
                 intake == null ? null : intake.getSubmittedAt(),
                 intake == null ? 0 : intake.getFlags().size(),
                 issuedAt, a.getReviewedAt(), a.getReviewedBy(), a.getCreatedAt(), a.getCreatedBy(), a.getUpdatedAt(),
-                a.getArrivedAt(), a.getArrivalSource(), a.isWalkIn());
+                a.getArrivedAt(), a.getArrivalSource(), a.isWalkIn(), cardNote);
     }
 
     private IntakeDTO toIntakeDto(AppointmentIntake i) {

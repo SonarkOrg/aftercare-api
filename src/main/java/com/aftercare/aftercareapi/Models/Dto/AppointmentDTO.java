@@ -12,6 +12,10 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
+/**
+ * Questionnaire members are null for a walk-in created without a questionnaire ({@code questionnaireMissing} is then false).
+ * {@code cardNote} is null when no note is set.
+ */
 public record AppointmentDTO(Long id, Long patientId, String patientFirstName, String patientLastName,
                              AppointmentType type, Specialty specialty,
                              Long questionnaireDefinitionId, String questionnaireUrl, String questionnaireVersion,
@@ -20,5 +24,6 @@ public record AppointmentDTO(Long id, Long patientId, String patientFirstName, S
                              boolean questionnaireMissing, Instant intakeSubmittedAt, int flagCount,
                              Instant accessLinkIssuedAt, Instant reviewedAt, String reviewedBy,
                              Instant createdAt, String createdBy, Instant updatedAt,
-                             Instant arrivedAt, ArrivalSource arrivalSource, boolean walkIn) {
+                             Instant arrivedAt, ArrivalSource arrivalSource, boolean walkIn,
+                             CardNoteDTO cardNote) {
 }

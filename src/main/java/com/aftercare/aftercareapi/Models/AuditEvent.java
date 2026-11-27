@@ -39,6 +39,9 @@ public class AuditEvent {
     /** Staff role at the time, only when the actor is the authenticated staff member; null otherwise. */
     @Column(length = 20)
     private String actorRole;
+    /** Keyed hash of a probed health number on a zero-result lookup (never the number). */
+    @Column(length = 64)
+    private String probeHash;
 
     public AuditEvent(Instant occurredAt, String actorSub, String actorName, AuditAction action, Long patientId,
                       AuditResource resourceType, Long resourceId, String detail) {
@@ -56,5 +59,11 @@ public class AuditEvent {
                       AuditResource resourceType, Long resourceId, String detail, String actorRole) {
         this(occurredAt, actorSub, actorName, action, patientId, resourceType, resourceId, detail);
         this.actorRole = actorRole;
+    }
+
+    public AuditEvent(Instant occurredAt, String actorSub, String actorName, AuditAction action, Long patientId,
+                      AuditResource resourceType, Long resourceId, String detail, String actorRole, String probeHash) {
+        this(occurredAt, actorSub, actorName, action, patientId, resourceType, resourceId, detail, actorRole);
+        this.probeHash = probeHash;
     }
 }

@@ -119,6 +119,10 @@ aftercare:
     per-ip: { capacity: 60, refill-per-minute: 60 }
     per-code: { capacity: 30, refill-per-minute: 30 }
     failed-per-ip: { capacity: 10, refill-per-minute: 1 }
+  desk:
+    # per staff member, per API instance (the effective limit is the value times the number of instances); 0 disables
+    card-lookups-per-hour: 120
+    searches-per-hour: 300
   questionnaires:
     location: classpath:questionnaires/*.json
   phi:

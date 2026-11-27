@@ -11,7 +11,9 @@ import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -236,16 +238,114 @@ class PatientControllerTests extends IntegrationTest {
 	}
 
 	@Test
-	void missingAddressReturnsBadRequest() throws Exception {
+	void missingAddressIsAccepted() throws Exception {
 		String body = """
-				{"firstName": "Alice", "lastName": "Tremblay", "email": "alice@example.com",
+				{"firstName": "Zzz-Test Alice", "lastName": "Noaddress", "email": "alice@example.com",
 				 "phone": "514-555-0100", "gender": "female"}
 				""";
 		mockMvc.perform(post("/api/patients/register")
 						.with(staffAs(SUB_ADMIN))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content(body))
-				.andExpect(status().isBadRequest());
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.address").doesNotExist());
+	}
+
+	@Test
+	void onlyTheTwoNamesAreRequiredAndBlanksAreStoredAsNull() throws Exception {
+		String body = """
+				{"firstName": " Zzz-Test Minimal ", "lastName": "Names", "email": "", "phone": "  ", "gender": "",
+				 "address": {"city": "", "state": " ", "zip": ""}}
+				""";
+		MvcResult r = mockMvc.perform(post("/api/patients/register").with(staffAs(SUB_ADMIN))
+				.contentType(MediaType.APPLICATION_JSON).content(body)).andExpect(status().isCreated()).andReturn();
+		long id = json(r).get("id").asLong();
+		java.util.Map<String, Object> row = jdbc.queryForMap("select first_name, email, phone, gender, city, state, zip, first_name_key, name_tokens, contact_consent from patients where id = ?", id);
+		assertEquals("Zzz-Test Minimal", row.get("first_name"));
+		for (String col : new String[]{"email", "phone", "gender", "city", "state", "zip"}) {
+			assertNull(row.get(col), col);
+		}
+		assertEquals("ZZZTESTMINIMAL", row.get("first_name_key"));
+		assertEquals(" NAMES ZZZ TEST MINIMAL ", row.get("name_tokens"));
+		assertEquals("UNKNOWN", row.get("contact_consent"));
+		// the file can be read, listed and updated with the optional members missing
+		mockMvc.perform(get("/api/patients/" + id).with(staffAs(SUB_ADMIN))).andExpect(status().isOk());
+		assertEquals(200, call(get("/api/patients")).getResponse().getStatus());
+		assertEquals(200, call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + id)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"firstName\":\"Zzz-Test Minimal\",\"lastName\":\"Renamed\"}")).getResponse().getStatus());
+		assertEquals(1, auditCount(id, "PATIENT_CREATED"));
+		assertEquals("source=form", jdbc.queryForObject("select detail from audit_events where patient_id = ? and action = 'PATIENT_CREATED'", String.class, id));
+	}
+
+	@Test
+	void aNumberShapedNameIsRefusedOnRegisterAndUpdate() throws Exception {
+		MvcResult r = mockMvc.perform(post("/api/patients/register").with(staffAs(SUB_ADMIN))
+				.contentType(MediaType.APPLICATION_JSON).content("{\"firstName\":\"Zzz-Test\",\"lastName\":\"TREM 6854 1212\"}"))
+				.andExpect(status().isBadRequest()).andReturn();
+		assertEquals("looks like a health number", json(r).get("fieldErrors").get("lastName").asText());
+		assertFalse(r.getResponse().getContentAsString().contains("6854"));
+		long id = newPatient();
+		MvcResult u = call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + id)
+				.contentType(MediaType.APPLICATION_JSON).content("{\"firstName\":\"TREM68541212\",\"lastName\":\"Patient\"}"));
+		assertEquals(400, u.getResponse().getStatus());
+		assertEquals("looks like a health number", json(u).get("fieldErrors").get("firstName").asText());
+	}
+
+	@Test
+	void registerAnswersPossibleDuplicateOnTheFactsSentAndConfirmNewOverridesIt() throws Exception {
+		String last = "Reg" + uniqueSuffix().replaceAll("[0-9]", "q");
+		String body = "{\"firstName\":\"Zzz-Test Reg\",\"lastName\":\"" + last + "\",\"dateOfBirth\":\"1975-05-05\"}";
+		assertEquals(201, mockMvc.perform(post("/api/patients/register").with(staffAs(SUB_ADMIN)).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn().getResponse().getStatus());
+		MvcResult dup = mockMvc.perform(post("/api/patients/register").with(staffAs(SUB_ADMIN)).contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+		assertEquals(409, dup.getResponse().getStatus());
+		assertEquals("POSSIBLE_DUPLICATE", json(dup).get("error").asText());
+		assertEquals(1, json(dup).get("details").get("candidates").size());
+		// without a birth date or phone the rule has nothing to compare: no guard
+		String bare = "{\"firstName\":\"Zzz-Test Reg\",\"lastName\":\"" + last + "\"}";
+		assertEquals(201, mockMvc.perform(post("/api/patients/register").with(staffAs(SUB_ADMIN)).contentType(MediaType.APPLICATION_JSON).content(bare)).andReturn().getResponse().getStatus());
+		MvcResult confirmed = mockMvc.perform(post("/api/patients/register").param("confirmNew", "true").with(staffAs(SUB_ADMIN))
+				.contentType(MediaType.APPLICATION_JSON).content(body)).andReturn();
+		assertEquals(201, confirmed.getResponse().getStatus());
+		long id = json(confirmed).get("id").asLong();
+		assertEquals(1, auditCount(id, "DUPLICATE_OVERRIDDEN"));
+	}
+
+	@Test
+	void aPatientWithoutAnEmailYieldsNoRecipientForTheEmailChannel() throws Exception {
+		long p = newPatientMinimal("Zzz-Test Noemail", "Recipient");
+		JsonNode f = newFollowUp(p, "VISCERAL_SURGERY", "2026-10-13", null);
+		long fu = f.get("followUp").get("id").asLong();
+		settings(true, true);
+		consent(p, "GRANTED", "EMAIL", null);
+		MvcResult r = call(post("/api/follow-ups/" + fu + "/send-link").contentType(MediaType.APPLICATION_JSON).content("{\"channel\":\"EMAIL\"}"));
+		assertEquals(409, r.getResponse().getStatus());
+		assertEquals("NO_RECIPIENT", json(r).get("error").asText());
+	}
+
+	@Test
+	void changingThePhoneOrEmailOrBirthDateStampsTheChangeTimes() throws Exception {
+		long id = newPatient();
+		assertNull(jdbc.queryForObject("select phone_changed_at from patients where id = ?", java.sql.Timestamp.class, id));
+		String base = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"%s\",\"dateOfBirth\":%s}";
+		assertEquals(200, call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + id)
+				.contentType(MediaType.APPLICATION_JSON).content(base.formatted("514-555-0199", "null"))).getResponse().getStatus());
+		assertNotNull(jdbc.queryForObject("select phone_changed_at from patients where id = ?", java.sql.Timestamp.class, id));
+		assertNull(jdbc.queryForObject("select email_changed_at from patients where id = ?", java.sql.Timestamp.class, id));
+		assertNull(jdbc.queryForObject("select dob_changed_at from patients where id = ?", java.sql.Timestamp.class, id));
+		assertEquals("9910555415", jdbc.queryForObject("select phone_rev from patients where id = ?", String.class, id));
+		assertEquals(200, call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + id)
+				.contentType(MediaType.APPLICATION_JSON).content(base.formatted("514-555-0199", "\"1980-01-01\""))).getResponse().getStatus());
+		assertNotNull(jdbc.queryForObject("select dob_changed_at from patients where id = ?", java.sql.Timestamp.class, id));
+		assertNull(jdbc.queryForObject("select email_changed_at from patients where id = ?", java.sql.Timestamp.class, id));
+	}
+
+	@Test
+	void deletingAPatientDeletesItsDuplicateFlags() throws Exception {
+		long a = newPatient();
+		long b = newPatient();
+		jdbc.update("insert into patient_duplicate_flags (patient_id, other_patient_id, status, flagged_at, flagged_by_sub) values (?, ?, 'OPEN', now(), 'test')", Math.min(a, b), Math.max(a, b));
+		assertEquals(204, call(delete("/api/patients/" + a)).getResponse().getStatus());
+		assertEquals(0, jdbc.queryForObject("select count(*) from patient_duplicate_flags where patient_id = ? or other_patient_id = ?", Integer.class, a, a));
 	}
 
 	@Test

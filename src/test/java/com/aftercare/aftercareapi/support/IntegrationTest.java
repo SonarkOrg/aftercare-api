@@ -253,6 +253,30 @@ public abstract class IntegrationTest {
         return postJson("/api/patients/register", body).get("id").asLong();
     }
 
+    /** A patient with only a first and a last name (the phase 1B minimum; needs the relaxed registration). */
+    protected long newPatientMinimal(String firstName, String lastName) throws Exception {
+        MvcResult r = call(post("/api/patients/register").contentType(MediaType.APPLICATION_JSON)
+                .content(om.writeValueAsString(Map.of("firstName", firstName, "lastName", lastName))));
+        if (r.getResponse().getStatus() != 201 && r.getResponse().getStatus() != 200) {
+            throw new AssertionError("register minimal -> " + r.getResponse().getStatus() + " " + r.getResponse().getContentAsString());
+        }
+        return json(r).get("id").asLong();
+    }
+
+    private static final java.util.concurrent.atomic.AtomicInteger NAM_SEQ = new java.util.concurrent.atomic.AtomicInteger();
+
+    /**
+     * A well-formed health number unique per call (never {@code TREM68541212}, which 13 tests already use): "Z" + three
+     * letters from a counter, then 900115 (a 1990-01-15 birth date) and two digits from the counter. Fake test data only.
+     */
+    protected static String uniqueNam() {
+        int n = NAM_SEQ.getAndIncrement();
+        char a = (char) ('A' + (n / 676) % 26);
+        char b = (char) ('A' + (n / 26) % 26);
+        char c = (char) ('A' + n % 26);
+        return "Z" + a + b + c + "9001" + "15" + String.format("%02d", n % 100);
+    }
+
     /** Creates a follow-up (discharged yesterday by default) and returns the FollowUpWithCodeDTO. */
     protected JsonNode newFollowUp(long patientId, String specialty, String dischargeDate, Integer days) throws Exception {
         String body = "{\"specialty\":\"%s\",\"dischargeDate\":\"%s\"%s}".formatted(specialty, dischargeDate,
@@ -266,7 +290,8 @@ public abstract class IntegrationTest {
 
     /** A short unique string for names and other test data (letters and digits only). */
     protected static String uniqueSuffix() {
-        return UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        // starts with a letter: "Zzz-Test-" + eight leading digits would look like a health number (4 letters, separator, 8 digits)
+        return "x" + UUID.randomUUID().toString().replace("-", "").substring(0, 9);
     }
 
     /**

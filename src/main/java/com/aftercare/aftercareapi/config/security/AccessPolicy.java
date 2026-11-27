@@ -35,7 +35,10 @@ public final class AccessPolicy {
         r.add(new Rule(PUT, "/api/me/preferences", null));
 
         r.add(new Rule(POST, "/api/patients/register", PATIENT_WRITE));
+        r.add(new Rule(POST, "/api/patients/search", PATIENT_READ));
+        r.add(new Rule(POST, "/api/patients/quick", PATIENT_WRITE));
         r.add(new Rule(GET, "/api/patients", PATIENT_READ));
+        r.add(new Rule(GET, "/api/patients/duplicate-flags", PATIENT_READ));
         r.add(new Rule(GET, "/api/patients/*", PATIENT_READ));
         r.add(new Rule(PUT, "/api/patients/*", PATIENT_WRITE));
         r.add(new Rule(DELETE, "/api/patients/*", PATIENT_DELETE));
@@ -43,6 +46,8 @@ public final class AccessPolicy {
         r.add(new Rule(PUT, "/api/patients/*/health-number", CLINICAL_WRITE));
         r.add(new Rule(DELETE, "/api/patients/*/health-number", CLINICAL_WRITE));
         r.add(new Rule(POST, "/api/patients/*/health-number/reveal", HEALTH_NUMBER_REVEAL));
+        r.add(new Rule(PUT, "/api/patients/*/health-card", HEALTH_CARD_CAPTURE));
+        r.add(new Rule(DELETE, "/api/patients/*/health-card", HEALTH_CARD_CAPTURE));
         for (String item : List.of("allergies", "medications", "procedures", "diagnoses")) {
             r.add(new Rule(POST, "/api/patients/*/" + item, CLINICAL_WRITE));
         }
@@ -62,6 +67,9 @@ public final class AccessPolicy {
         r.add(new Rule(GET, "/api/patients/*/contact-preferences", PATIENT_READ));
         r.add(new Rule(PUT, "/api/patients/*/contact-preferences", PATIENT_WRITE));
         r.add(new Rule(PUT, "/api/patients/*/contact-consent", PATIENT_WRITE));
+        r.add(new Rule(GET, "/api/patients/*/duplicate-flags", PATIENT_READ));
+        r.add(new Rule(POST, "/api/patients/*/duplicate-flags", PATIENT_WRITE));
+        r.add(new Rule(POST, "/api/patients/*/duplicate-flags/*/clear", PATIENT_WRITE));
         r.add(new Rule(GET, "/api/patients/*/notifications", PATIENT_READ));
 
         r.add(new Rule(POST, "/api/patients/*/follow-ups", CLINICAL_WRITE));
@@ -78,6 +86,7 @@ public final class AccessPolicy {
         r.add(new Rule(POST, "/api/alerts/*/resolve", CLINICAL_WRITE));
 
         r.add(new Rule(POST, "/api/appointments", APPOINTMENT_WRITE));
+        r.add(new Rule(POST, "/api/appointments/walk-in", APPOINTMENT_WRITE));
         r.add(new Rule(GET, "/api/appointments", APPOINTMENT_READ));
         r.add(new Rule(GET, "/api/appointments/metrics", APPOINTMENT_READ));
         r.add(new Rule(GET, "/api/appointments/arrivals", APPOINTMENT_READ));
@@ -90,6 +99,8 @@ public final class AccessPolicy {
         r.add(new Rule(POST, "/api/appointments/*/send-link", APPOINTMENT_WRITE));
         r.add(new Rule(POST, "/api/appointments/*/arrival", APPOINTMENT_WRITE));
         r.add(new Rule(DELETE, "/api/appointments/*/arrival", APPOINTMENT_WRITE));
+        r.add(new Rule(POST, "/api/appointments/*/walk-in/undo", APPOINTMENT_WRITE));
+        r.add(new Rule(PUT, "/api/appointments/*/card-note", APPOINTMENT_WRITE));
         r.add(new Rule(GET, "/api/patients/*/appointments", APPOINTMENT_READ));
 
         r.add(new Rule(GET, "/api/questionnaires", FORMS_READ));

@@ -31,7 +31,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(ApiException.class)
     public ResponseEntity<ApiError> handleApiException(ApiException ex) {
-        return body(ex.getStatus(), ex.getError(), ex.getMessage(), ex.getFieldErrors());
+        return ResponseEntity.status(ex.getStatus()).body(new ApiError(ex.getStatus().value(), ex.getError(), ex.getMessage(),
+                ex.getFieldErrors(), ex.getDetails()));
     }
 
     // Only field names and constraint messages are returned, never the rejected values.

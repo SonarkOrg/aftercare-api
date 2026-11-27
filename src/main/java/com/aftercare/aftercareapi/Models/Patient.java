@@ -3,6 +3,7 @@ package com.aftercare.aftercareapi.Models;
 import com.aftercare.aftercareapi.Enums.ContactConsent;
 import com.aftercare.aftercareapi.Enums.Language;
 import com.aftercare.aftercareapi.Enums.NotificationChannel;
+import com.aftercare.aftercareapi.Enums.SharedCardReason;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -42,7 +43,7 @@ public class Patient {
     /** AES-GCM ciphertext of the RAMQ number ("v1:..."). Never logged, never serialized. */
     @Column(length = 512)
     private String healthNumberEnc;
-    /** "TREM •••• ••12". */
+    /** "•••• •••• ••12" (from V8: the last two characters only). */
     @Column(length = 20)
     private String healthNumberMasked;
     @Builder.Default
@@ -62,4 +63,39 @@ public class Patient {
     private String contactConsentUpdatedBySub;
     @Column(length = 255)
     private String contactConsentUpdatedByName;
+
+    /** Keyed blind index of the normalized number ({@code PhiCrypto.blindIndex}); equality lookup only. Never returned, never logged. */
+    @Column(length = 64)
+    private String healthNumberHash;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 32)
+    private SharedCardReason healthNumberSharedReason;
+    private Instant healthNumberSetAt;
+    @Column(length = 255)
+    private String healthNumberSetBySub;
+    /** DESK | CLINICAL. */
+    @Column(length = 8)
+    private String healthNumberSetSource;
+    private Integer healthCardExpiryYear;
+    private Integer healthCardExpiryMonth;
+    /** STAFF | PATIENT. */
+    @Column(length = 8)
+    private String healthCardExpirySource;
+    private Instant healthCardExpirySetAt;
+    private Instant healthCardSeenAt;
+    @Column(length = 255)
+    private String healthCardSeenBySub;
+    /** Search keys (NameKeys): upper-case, accent-free, no separators. */
+    @Column(length = 255)
+    private String firstNameKey;
+    @Column(length = 255)
+    private String lastNameKey;
+    @Column(length = 512)
+    private String nameTokens;
+    /** Reversed digits of the phone (PhoneKeys.rev). */
+    @Column(length = 20)
+    private String phoneRev;
+    private Instant emailChangedAt;
+    private Instant phoneChangedAt;
+    private Instant dobChangedAt;
 }
