@@ -188,7 +188,8 @@ public class NotificationDispatcher {
         if (patient.getContactConsent() != ContactConsent.GRANTED) {
             return finish(id, NotificationStatus.CANCELLED, NotificationError.NO_CONSENT, null, Outcome.FAILED);
         }
-        boolean enabled = row.getChannel() == NotificationChannel.EMAIL ? cfg.isEmailEnabled() : cfg.isSmsEnabled();
+        boolean off = row.getChannel() == NotificationChannel.EMAIL ? props.email().isOff() : props.sms().isOff();
+        boolean enabled = !off && (row.getChannel() == NotificationChannel.EMAIL ? cfg.isEmailEnabled() : cfg.isSmsEnabled());
         if (!enabled) {
             return finish(id, NotificationStatus.CANCELLED, NotificationError.CHANNEL_DISABLED, null, Outcome.FAILED);
         }

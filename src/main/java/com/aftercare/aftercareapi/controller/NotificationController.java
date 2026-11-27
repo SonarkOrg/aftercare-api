@@ -5,6 +5,8 @@ import com.aftercare.aftercareapi.Models.Dto.ContactPreferencesRequest;
 import com.aftercare.aftercareapi.Models.Dto.NotificationDTO;
 import com.aftercare.aftercareapi.Models.Dto.PageResponse;
 import com.aftercare.aftercareapi.Services.ActorResolver;
+import com.aftercare.aftercareapi.Services.Actor;
+import com.aftercare.aftercareapi.Services.notifications.ConsentRegrantAudit;
 import com.aftercare.aftercareapi.Services.notifications.ContactPreferencesService;
 import com.aftercare.aftercareapi.Services.notifications.NotificationService;
 import jakarta.validation.Valid;
@@ -24,9 +26,12 @@ public class NotificationController {
     private final ContactPreferencesService preferences;
     private final NotificationService notifications;
     private final ActorResolver actors;
+    private final ConsentRegrantAudit regrantAudit;
 
-    public NotificationController(ContactPreferencesService preferences, NotificationService notifications, ActorResolver actors) {
+    public NotificationController(ContactPreferencesService preferences, NotificationService notifications, ActorResolver actors,
+                                  ConsentRegrantAudit regrantAudit) {
         this.preferences = preferences;
+        this.regrantAudit = regrantAudit;
         this.notifications = notifications;
         this.actors = actors;
     }
@@ -39,7 +44,8 @@ public class NotificationController {
     @PutMapping("/api/patients/{id:\\d+}/contact-preferences")
     public ContactPreferencesDTO update(@PathVariable Long id, @Valid @RequestBody ContactPreferencesRequest body,
                                         @AuthenticationPrincipal Jwt jwt) {
-        return preferences.update(id, body, actors.from(jwt));
+        Actor actor = actors.from(jwt);
+        return regrantAudit.audited(actor, () -> preferences.update(id, body, actor));
     }
 
     @GetMapping("/api/patients/{id:\\d+}/notifications")

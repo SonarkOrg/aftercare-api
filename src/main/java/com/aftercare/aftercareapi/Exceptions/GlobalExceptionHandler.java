@@ -1,5 +1,16 @@
 package com.aftercare.aftercareapi.Exceptions;
 
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.AuthenticationException;
+import org.springframework.web.ErrorResponse;
+import org.springframework.web.servlet.HandlerMapping;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -18,12 +29,15 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Translates exceptions to {@link ApiError} for every 400, 403, 404, 409, 413, 415, 429. Messages never contain request
- * values or PHI.
- * There is deliberately no catch-all handler.
+ * Translates exceptions to {@link ApiError}. Messages never contain request values or PHI. The last handler is a
+ * catch-all (PRIV-A-48): an unexpected exception is logged once as class names, route pattern and a reference (never
+ * its message or stack, which can hold names, e-mails, NAM digits or link codes) and answered with a 500
+ * {@code INTERNAL_ERROR} carrying {@code details.reference}.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private static ResponseEntity<ApiError> body(HttpStatus status, String error, String message, Map<String, String> fieldErrors) {
         return ResponseEntity.status(status).body(new ApiError(status.value(), error, message, fieldErrors));
@@ -80,5 +94,55 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     public ResponseEntity<ApiError> handleMissingParameter(MissingServletRequestParameterException ex) {
         return body(HttpStatus.BAD_REQUEST, "VALIDATION_FAILED", "Validation failed", Map.of(ex.getParameterName(), "required"));
+    }
+
+    /**
+     * Catch-all. Framework errors that carry their own status (unknown path, wrong method, unsupported media type) keep
+     * it and are not logged above DEBUG; access errors go to Spring Security; client aborts are ignored.
+     */
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiError> handleUnexpected(Exception ex, HttpServletRequest req, HttpServletResponse res) throws Exception {
+        if (ex instanceof AccessDeniedException ade) {
+            throw ade;
+        }
+        if (ex instanceof AuthenticationException ae) {
+            throw ae;
+        }
+        if (ex instanceof ErrorResponse er && !er.getStatusCode().is5xxServerError()) {
+            log.debug("Request failed {}", ex.getClass().getName());
+            return frameworkError(er);
+        }
+        if (UnhandledErrors.isClientAbort(ex)) {
+            log.debug("Client aborted {}", ex.getClass().getName());
+            return null;
+        }
+        Object pattern = req.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String route = pattern instanceof String p ? p : UnhandledErrors.safePath(req.getRequestURI());
+        String ref = UnhandledErrors.logUnhandled(log, ex, req.getMethod(), route);
+        if (res.isCommitted()) {
+            return null;
+        }
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .contentType(MediaType.APPLICATION_JSON)
+                .header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .body(UnhandledErrors.body(ref));
+    }
+
+    private static ResponseEntity<ApiError> frameworkError(ErrorResponse er) {
+        HttpStatusCode code = er.getStatusCode();
+        int status = code.value();
+        String error;
+        String message;
+        switch (status) {
+            case 404 -> { error = "NOT_FOUND"; message = "Not found"; }
+            case 405 -> { error = "METHOD_NOT_ALLOWED"; message = "Method not allowed"; }
+            case 406 -> { error = "NOT_ACCEPTABLE"; message = "Not acceptable"; }
+            case 415 -> { error = "UNSUPPORTED_MEDIA_TYPE"; message = "Unsupported media type"; }
+            default -> { error = "ERROR"; message = "Request failed"; }
+        }
+        HttpHeaders headers = new HttpHeaders();
+        headers.putAll(er.getHeaders());
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        return ResponseEntity.status(code).headers(headers).body(new ApiError(status, error, message, Map.of()));
     }
 }

@@ -5,6 +5,8 @@ import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Models.Dto.ContactConsentRequest;
 import com.aftercare.aftercareapi.Models.Dto.ContactConsentResponse;
 import com.aftercare.aftercareapi.Services.ActorResolver;
+import com.aftercare.aftercareapi.Services.Actor;
+import com.aftercare.aftercareapi.Services.notifications.ConsentRegrantAudit;
 import com.aftercare.aftercareapi.Services.notifications.ContactPreferencesService;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
@@ -21,9 +23,11 @@ public class DeskConsentController {
 
     private final ContactPreferencesService preferences;
     private final ActorResolver actors;
+    private final ConsentRegrantAudit regrantAudit;
 
-    public DeskConsentController(ContactPreferencesService preferences, ActorResolver actors) {
+    public DeskConsentController(ContactPreferencesService preferences, ActorResolver actors, ConsentRegrantAudit regrantAudit) {
         this.preferences = preferences;
+        this.regrantAudit = regrantAudit;
         this.actors = actors;
     }
 
@@ -33,7 +37,8 @@ public class DeskConsentController {
                                                              @AuthenticationPrincipal Jwt jwt) {
         // the body is checked before the patient lookup, so {} answers 400 even for an unknown id
         ContactConsent value = parse(body == null ? null : body.contactConsent());
-        ContactConsent stored = preferences.setConsent(id, value, actors.from(jwt));
+        Actor actor = actors.from(jwt);
+        ContactConsent stored = regrantAudit.audited(actor, () -> preferences.setConsent(id, value, actor));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(new ContactConsentResponse(stored));
     }
 

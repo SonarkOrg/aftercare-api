@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-52 (`docs/compliance/README.md`, `efvp-produit.md` §10, §7.1, §8.2); risks R-02, R-10 |
 | Severity / gate | High / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code + ops-doc |
 | Size | M (1-2 days) |
 | Depends on | none (lands after phase 1B is merged: `R/application.yml` and `README.md` are 1B-owned files) |
@@ -114,3 +114,15 @@ the 1B merge.
   app's environment) or as a one-shot job with `spring.flyway.enabled=false` at runtime. Safe default for the build:
   in-app with `FLYWAY_USER`; ops may switch later.
 - Whether to move from schema `public` to a dedicated schema (`currentSchema=` in `DB_URL`): not required here.
+
+## Lead review fixes (2026-11-27)
+- S2: `JdbcDbRoleInspector` now checks every role `current_user` is a MEMBER of (`pg_has_role(..., 'MEMBER')`, inherited
+  or NOINHERIT, since `SET ROLE` reaches them): superuser/CREATEROLE/CREATEDB/BYPASSRLS/REPLICATION through a grant, and
+  membership of `pg_execute_server_program`, `pg_read_server_files`, `pg_write_server_files`, `pg_write_all_data`; both
+  ownership counts use MEMBER. The refusal message keeps `must not be a superuser`. Test: `JdbcDbRoleInspectorPgTests`
+  (5 cases, runs only with `AFTERCARE_PG_ADMIN_URL/USER/PASSWORD` of a throwaway superuser; run once on the local PG16 with
+  a role created and dropped for the run).
+- S7 (deviation from Change §3 "`test,pgtest` + Postgres URL ok"): profile `test` now also refuses a token issuer that is
+  not blank or a `.invalid` host, and `pgtest` needs a loopback datasource host (localhost, 127.x, ::1) unless
+  `AFTERCARE_CI=true` (CI runner marker). Reason: `test` turns every deployed guard off. Test:
+  `DeploymentProfileCheckTests.pgtestNeedsALoopbackDatabaseOrACiMarker`, `testRefusesARealTokenIssuer`.

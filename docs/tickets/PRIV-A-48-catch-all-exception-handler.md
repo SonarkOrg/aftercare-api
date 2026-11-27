@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-48 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.1 "Journaux applicatifs", §8.2); finding FX-7, risk R-02 |
 | Severity / gate | Medium / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code (API + small web) |
 | Size | S/M (about 1 day) |
 | Depends on | Phase 1B merged (it edits `GlobalExceptionHandler`, `ApiError` and `ApiException` and adds `details`) |
@@ -91,3 +91,7 @@ web `api-errors.ts`, core dictionaries (P1B-FE-0). Build after the 1B merge.
 ## Out of scope / open questions
 - Log shipping, retention and access of production logs: ops (A-08 runbook, A-27 alerting).
 - A correlation id on every request (MDC) is a nice later addition; not required here.
+
+## Lead review fixes (2026-11-27)
+- N3: `ServerErrorPinsTests` binds `ServerProperties` from the MAIN application.yml (the test yml shadows it) and asserts
+  `include-message`, `include-stacktrace`, `include-binding-errors` = never and `include-exception` = false.

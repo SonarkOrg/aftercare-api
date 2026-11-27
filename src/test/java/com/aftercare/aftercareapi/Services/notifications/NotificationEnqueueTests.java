@@ -123,7 +123,12 @@ class NotificationEnqueueTests extends IntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(body)).getResponse().getStatus());
         // changing the phone number withdrew the consent given for the old one: it must be given again
         error(sendLink("follow-ups", fu, "{\"channel\":\"SMS\"}"), 409, "NO_CONSENT");
-        consent(p, "GRANTED", "EMAIL", null);
+        // A-45 (desk part): the staff member who changed the phone cannot record the consent again, another one can
+        assertEquals(409, as(staffAs(SUB_LEGACY), org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + p + "/contact-preferences").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"GRANTED\"}")).getResponse().getStatus());
+        assertEquals(200, as(asRole(com.aftercare.aftercareapi.Enums.AccessRole.NURSE), org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + p + "/contact-preferences")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"GRANTED\"}")).getResponse().getStatus());
         JsonNode noRecipient = error(sendLink("follow-ups", fu, "{\"channel\":\"SMS\"}"), 409, "NO_RECIPIENT");
         assertEquals("The patient has no valid address for this channel", noRecipient.get("message").asText());
 

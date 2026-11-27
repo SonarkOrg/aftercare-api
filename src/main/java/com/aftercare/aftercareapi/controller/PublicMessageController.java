@@ -26,6 +26,11 @@ public class PublicMessageController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.thread(code, before, limit));
     }
 
+    @GetMapping("/api/public/q/{code}/messages/unread-count")
+    public ResponseEntity<PublicUnreadCountDTO> unreadCount(@PathVariable String code) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.unreadCount(code));
+    }
+
     @PostMapping("/api/public/q/{code}/messages")
     public ResponseEntity<PublicMessageDTO> send(@PathVariable String code, @Valid @RequestBody MessageSendRequest body) {
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(service.send(code, body));

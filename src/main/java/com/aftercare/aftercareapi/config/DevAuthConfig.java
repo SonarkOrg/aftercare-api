@@ -2,6 +2,9 @@ package com.aftercare.aftercareapi.config;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.web.ServerProperties;
+import org.springframework.boot.web.context.WebServerInitializedEvent;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -19,6 +22,7 @@ import org.springframework.security.web.SecurityFilterChain;
 
 import javax.crypto.SecretKey;
 import javax.crypto.spec.SecretKeySpec;
+import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 
 import static org.springframework.security.config.Customizer.withDefaults;
@@ -33,6 +37,17 @@ public class DevAuthConfig {
     public DevAuthConfig(Environment env, @Value("${aftercare.dev-auth.secret}") String secret) {
         DevAuthGuard.verify(env);
         this.key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
+    }
+
+    /** Runtime check (PRIV-A-19): the address the web server really got must be loopback; aborts startup otherwise. */
+    @Bean
+    public ApplicationListener<WebServerInitializedEvent> devLoopbackBindingGuard(ServerProperties serverProperties) {
+        return event -> {
+            InetAddress bound = serverProperties.getAddress();
+            if (bound == null || !bound.isLoopbackAddress()) {
+                throw new IllegalStateException(DevAuthGuard.LOOPBACK_MESSAGE);
+            }
+        };
     }
 
     @Bean

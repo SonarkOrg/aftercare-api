@@ -100,6 +100,41 @@ class PublicRateLimitTests extends IntegrationTest {
     }
 
     @Test
+    void theUnreadCountPathSharesThePerCodeBucket() throws Exception {
+        String ip = "198.51.100.40";
+        String valid = validCode();
+        for (int i = 0; i < 30; i++) {
+            assertEquals(200, mockMvc.perform(get("/api/public/q/" + valid + "/messages/unread-count").with(from(ip))).andReturn().getResponse().getStatus(), "request " + (i + 1));
+        }
+        MvcResult r = mockMvc.perform(get("/api/public/q/" + valid + "/messages/unread-count").with(from(ip))).andReturn();
+        assertEquals(429, r.getResponse().getStatus());
+        assertNotNull(r.getResponse().getHeader("Retry-After"));
+        // the same bucket covers the other public paths of that code
+        assertEquals(429, hit("198.51.100.41", valid).getResponse().getStatus());
+    }
+
+    /** Review S6: every percent-encoded spelling of the path or of the code spends the same per-code token. */
+    @Test
+    void percentEncodedSpellingsShareThePerCodeBucket() throws Exception {
+        String valid = validCode();
+        String encodedFirst = String.format("%%%02X", (int) valid.charAt(0)) + valid.substring(1);
+        String[] spellings = {"/api/%70ublic/q/" + valid, "/api/public/q/" + encodedFirst,
+                "/api/public/q/" + encodedFirst + "/messages/unread-count", "/api/public/q/" + valid};
+        int ok = 0;
+        for (int i = 0; i < 30; i++) {
+            String ip = "198.51.100." + (60 + i % 4); // spread over addresses: only the code bucket is in play
+            MvcResult r = mockMvc.perform(get(java.net.URI.create(spellings[i % spellings.length])).with(from(ip))).andReturn();
+            assertEquals(200, r.getResponse().getStatus(), spellings[i % spellings.length] + " " + r.getResponse().getContentAsString());
+            ok++;
+        }
+        assertEquals(30, ok);
+        for (String spelling : spellings) {
+            MvcResult r = mockMvc.perform(get(java.net.URI.create(spelling)).with(from("198.51.100.70"))).andReturn();
+            assertEquals(429, r.getResponse().getStatus(), spelling);
+        }
+    }
+
+    @Test
     void anAddressIsLimitedTo60RequestsAMinute() throws Exception {
         String ip = "198.51.100.6";
         String[] codes = {validCode(), validCode(), validCode()};

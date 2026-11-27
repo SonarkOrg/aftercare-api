@@ -6,6 +6,7 @@ import com.aftercare.aftercareapi.Models.Dto.MarkReadRequest;
 import com.aftercare.aftercareapi.Models.Dto.MessageSendRequest;
 import com.aftercare.aftercareapi.Models.Dto.PublicMessageDTO;
 import com.aftercare.aftercareapi.Models.Dto.PublicThreadDTO;
+import com.aftercare.aftercareapi.Models.Dto.PublicUnreadCountDTO;
 import com.aftercare.aftercareapi.Models.Patient;
 import com.aftercare.aftercareapi.Models.PatientAccessLink;
 import com.aftercare.aftercareapi.Models.PatientMessage;
@@ -21,7 +22,8 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * Patient side of messaging, authenticated only by the access code. Exposes no names, subs or link ids.
+ * Patient side of messaging, authenticated only by the access code. Returns no staff names, subjects or link ids;
+ * staff messages are labelled by the web as « Équipe de soins ».
  * Sending is rate-limited per patient in the database: 10 per rolling hour and 30 per rolling 24 hours.
  */
 @Service
@@ -61,6 +63,13 @@ public class PublicMessageService {
         MessageService.Window w = staffMessages.window(patientId, before, limit);
         return new PublicThreadDTO(settings.clinicName(), settings.clinicPhone(),
                 w.items().stream().map(this::toDto).toList(), w.hasMore(), messages.countUnreadByPatient(patientId));
+    }
+
+    /** Count only: no content, no clinic data. Same 404 as every other public call for an unusable code. */
+    @Transactional(readOnly = true)
+    public PublicUnreadCountDTO unreadCount(String code) {
+        PatientAccessLink link = accessLinks.usableThreadLink(code);
+        return new PublicUnreadCountDTO(messages.countUnreadByPatient(patientId(link)));
     }
 
     @Transactional
@@ -104,7 +113,7 @@ public class PublicMessageService {
 
     private PublicMessageDTO toDto(PatientMessage m) {
         boolean fromPatient = m.getSender() == MessageSender.PATIENT;
-        return new PublicMessageDTO(m.getId(), m.getSender(), fromPatient ? null : m.getStaffName(), m.getBody(), m.getCreatedAt(),
+        return new PublicMessageDTO(m.getId(), m.getSender(), null, m.getBody(), m.getCreatedAt(),
                 fromPatient ? m.getReadByStaffAt() != null : m.getReadByPatientAt() != null);
     }
 }

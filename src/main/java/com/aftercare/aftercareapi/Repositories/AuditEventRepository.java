@@ -22,4 +22,14 @@ public interface AuditEventRepository extends Repository<AuditEvent, Long> {
     /** Used by the desk card undo: was the number replaced (infant rule) at or after {@code since}? */
     boolean existsByPatientIdAndActionAndDetailAndOccurredAtGreaterThanEqual(Long patientId, AuditAction action, String detail,
                                                                             java.time.Instant since);
+
+    /** EFVP A-45: did {@code actorSub} change this patient's e-mail or phone at or after {@code since}? (details hold field names only) */
+    @org.springframework.data.jpa.repository.Query("select count(e) > 0 from AuditEvent e where e.patientId = :patientId "
+            + "and e.action = :action and e.actorSub = :actorSub and e.occurredAt >= :since "
+            + "and (e.detail like '%email%' or e.detail like '%phone%')")
+    boolean existsContactChangeBy(@org.springframework.data.repository.query.Param("patientId") Long patientId,
+                                  @org.springframework.data.repository.query.Param("action") AuditAction action,
+                                  @org.springframework.data.repository.query.Param("since") java.time.Instant since,
+                                  @org.springframework.data.repository.query.Param("actorSub") String actorSub);
+
 }

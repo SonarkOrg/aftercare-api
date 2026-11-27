@@ -77,6 +77,19 @@ class DevTokenTests {
     }
 
     @Test
+    void onlyDevSubjectsAndSeededLoginsCanBeImpersonated() throws Exception {
+        assertEquals("dev|unlinked", token("sub", "dev|unlinked").get("sub").asText());
+        assertEquals("auth0|seed-surgeon", token("sub", "auth0|seed-surgeon").get("sub").asText());
+        for (String other : new String[]{"auth0|abc123", "google-oauth2|1", "test|admin", "Dev|x"}) {
+            MvcResult r = mockMvc.perform(get("/dev/token").param("sub", other)).andReturn();
+            assertEquals(400, r.getResponse().getStatus(), other);
+            JsonNode err = om.readTree(r.getResponse().getContentAsString());
+            assertEquals("VALIDATION_FAILED", err.get("error").asText());
+            assertEquals("must be a dev| subject or a seeded login", err.get("fieldErrors").get("sub").asText(), other);
+        }
+    }
+
+    @Test
     void invalidRequestsAreRejected() throws Exception {
         MvcResult both = mockMvc.perform(get("/dev/token").param("role", "ADMIN").param("sub", "dev|x")).andReturn();
         assertEquals(400, both.getResponse().getStatus());

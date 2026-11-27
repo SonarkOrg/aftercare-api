@@ -57,7 +57,8 @@ public class DevTokenController {
 
     /**
      * {@code ?role=ADMIN|PHYSICIAN|NURSE|RECEPTION} selects the seeded staff login of that role; {@code ?sub=...} issues a token
-     * for any subject (an unlinked one gets NOT_STAFF). Without parameters: the seeded admin.
+     * for a {@code dev|...} subject or a seeded login only (an unlinked one gets NOT_STAFF; PRIV-A-19: a copy of real
+     * data must not be enterable as a real staff member). Without parameters: the seeded admin.
      */
     @GetMapping("/dev/token")
     public ResponseEntity<Map<String, Object>> token(@RequestParam(required = false) String role,
@@ -74,6 +75,9 @@ public class DevTokenController {
         } else if (sub != null) {
             if (!SUB.matcher(sub).matches()) {
                 throw ApiException.validation("sub", "must match [A-Za-z0-9|_.:-]{1,64}");
+            }
+            if (!sub.startsWith("dev|") && !ROLE_SUBS.containsValue(sub)) {
+                throw ApiException.validation("sub", "must be a dev| subject or a seeded login");
             }
             subject = sub;
         }

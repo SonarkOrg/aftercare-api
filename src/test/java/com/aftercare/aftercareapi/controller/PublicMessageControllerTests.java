@@ -185,4 +185,61 @@ class PublicMessageControllerTests extends IntegrationTest {
         assertEquals(400, pSend(code, "a".repeat(2001)).getResponse().getStatus());
         assertEquals(400, pGet(code, "?limit=0").getResponse().getStatus());
     }
+
+    @Test
+    void staffMessageHasNullSenderNameAndNoStaffIdentity() throws Exception {
+        long p = newPatient();
+        String code = code(p);
+        JsonNode sent = json(call(post("/api/patients/" + p + "/messages").contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"from staff\"}")));
+        assertNotNull(sent.get("id"));
+        pSend(code, "from patient");
+        MvcResult r = pGet(code, "");
+        String raw = r.getResponse().getContentAsString();
+        JsonNode items = json(r).get("items");
+        assertEquals(2, items.size());
+        for (JsonNode item : items) {
+            assertTrue(item.get("senderName").isNull(), raw);
+        }
+        assertEquals("STAFF", items.get(0).get("sender").asText());
+        assertEquals("PATIENT", items.get(1).get("sender").asText());
+        assertFalse(raw.contains("Dev Nurse") || raw.contains("Dev Admin") || raw.contains("dev|"), raw);
+    }
+
+    @Test
+    void unreadCountIsOneKeyNoStoreAndMatchesStaffMessages() throws Exception {
+        long p = newPatient();
+        String code = code(p);
+        MvcResult r0 = mockMvc.perform(get("/api/public/q/" + code + "/messages/unread-count")).andReturn();
+        assertEquals(200, r0.getResponse().getStatus());
+        assertEquals("no-store", r0.getResponse().getHeader("Cache-Control"));
+        assertEquals("{\"unreadCount\":0}", r0.getResponse().getContentAsString());
+        call(post("/api/patients/" + p + "/messages").contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"one\"}"));
+        long second = json(call(post("/api/patients/" + p + "/messages").contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"two\"}"))).get("id").asLong();
+        pSend(code, "patient message is not counted");
+        MvcResult r = mockMvc.perform(get("/api/public/q/" + code + "/messages/unread-count")).andReturn();
+        assertEquals("{\"unreadCount\":2}", r.getResponse().getContentAsString());
+        assertEquals(2, json(pGet(code, "")).get("unreadCount").asInt());
+        mockMvc.perform(post("/api/public/q/" + code + "/messages/read").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"upToId\":" + second + "}")).andReturn();
+        assertEquals("{\"unreadCount\":0}", mockMvc.perform(get("/api/public/q/" + code + "/messages/unread-count")).andReturn().getResponse().getContentAsString());
+    }
+
+    @Test
+    void unreadCountGivesTheSame404ForEveryUnusableCode() throws Exception {
+        long p = newPatient();
+        JsonNode f = newFollowUp(p, "VISCERAL_SURGERY", "2026-10-13", null);
+        String old = f.get("accessCode").asText();
+        String threadUnknown = pGet("z".repeat(43), "").getResponse().getContentAsString();
+        call(post("/api/follow-ups/" + f.get("followUp").get("id").asLong() + "/access-code"));
+        for (String bad : new String[]{"z".repeat(43), "short", "!!!", old}) {
+            MvcResult g = mockMvc.perform(get("/api/public/q/" + bad + "/messages/unread-count")).andReturn();
+            assertEquals(404, g.getResponse().getStatus(), bad);
+            assertEquals(threadUnknown, g.getResponse().getContentAsString());
+        }
+        String fresh = json(call(post("/api/follow-ups/" + f.get("followUp").get("id").asLong() + "/access-code"))).get("accessCode").asText();
+        clock.set(Instant.parse("2026-10-30T16:00:00Z"));
+        MvcResult expired = mockMvc.perform(get("/api/public/q/" + fresh + "/messages/unread-count")).andReturn();
+        assertEquals(404, expired.getResponse().getStatus());
+        assertEquals(threadUnknown, expired.getResponse().getContentAsString());
+    }
 }

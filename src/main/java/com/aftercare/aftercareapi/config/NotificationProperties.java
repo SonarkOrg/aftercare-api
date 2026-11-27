@@ -6,7 +6,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 import java.time.Duration;
 import java.time.LocalTime;
 
-/** {@code aftercare.notifications.*}. Credentials never appear in {@link #toString()}. */
+/**
+ * {@code aftercare.notifications.*}. Credentials never appear in {@link #toString()}. Providers: email log|smtp|off,
+ * sms log|twilio|off. {@code log} only pretends to send and is refused outside local, test and dev (PRIV-A-49).
+ */
 @ConfigurationProperties("aftercare.notifications")
 public record NotificationProperties(
         @DefaultValue Email email,
@@ -19,6 +22,11 @@ public record NotificationProperties(
         @DefaultValue QuietHours quietHours) {
 
     public record Email(@DefaultValue("log") String provider, @DefaultValue("") String from) {
+        /** True when this channel is switched off for the whole deployment (provider off). */
+        public boolean isOff() {
+            return "off".equalsIgnoreCase(provider == null ? "" : provider.trim());
+        }
+
         @Override
         public String toString() {
             return "Email[provider=" + provider + "]";
@@ -26,6 +34,11 @@ public record NotificationProperties(
     }
 
     public record Sms(@DefaultValue("log") String provider, @DefaultValue Twilio twilio) {
+        /** True when this channel is switched off for the whole deployment (provider off). */
+        public boolean isOff() {
+            return "off".equalsIgnoreCase(provider == null ? "" : provider.trim());
+        }
+
         @Override
         public String toString() {
             return "Sms[provider=" + provider + "]";

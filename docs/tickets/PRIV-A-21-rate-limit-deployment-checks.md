@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-21 (`docs/compliance/README.md`, `efvp-produit.md` §10); risks R-19, R-74 |
 | Severity / gate | Low / 1B (EFVP 1B = spec r3 **1C**, before `previsit_enabled`) |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code + config |
 | Size | S (< ½ day) for the fail-fast part; shared store deferred |
 | Depends on | PRIV-A-52 (`DeploymentProfiles`); PRIV-A-50 (one instance per clinic) |
@@ -61,3 +61,12 @@ mistakes only produce a warning, and `RATE_LIMIT_ENABLED=false` silently turns t
   TIMESTAMPTZ)` with `SELECT … FOR UPDATE` per request, next free migration; covers public and desk buckets. Not built
   now (safe default: one instance, enforced by item 2).
 - Gate check for 1C: PRIV-A-41 item 1 relies on this ticket.
+
+## Lead review fixes (2026-11-27)
+- S5: a trusted-proxy entry with prefix `/0` (`0.0.0.0/0`, `::/0`) is refused in every profile (all peers trusted makes the
+  client-written left-most `X-Forwarded-For` entry the key); in deployed profiles a range wider than /8 (IPv4) or /32
+  (IPv6) is refused too (so `fd00::/8` is no longer accepted: list the proxy subnet). Test:
+  `RateLimitStartupCheckTests.trustingEveryAddressIsRefusedEverywhereAndWideRangesInDeployedProfiles`.
+- S6 (pre-existing, the A-51 count endpoint relies on it): the per-code bucket is keyed on the decoded, normalised path
+  (`UrlPathHelper.getPathWithinApplication`), the one MVC matches, so `/api/%70ublic/q/{code}` and a percent-encoded code
+  spend the same token. Test: `PublicRateLimitTests.percentEncodedSpellingsShareThePerCodeBucket`.

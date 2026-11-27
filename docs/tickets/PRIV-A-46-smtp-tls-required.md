@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-46 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.1 "Communications", §8.2); risk R-16 |
 | Severity / gate | High / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code + config |
 | Size | S (< ½ day) |
 | Depends on | PRIV-A-52 (`DeploymentProfiles.isDeployed`) |
@@ -63,3 +63,11 @@ opens the questionnaire and the whole message thread, R-27) and the SMTP AUTH cr
 - Choice of relay and its region and body retention: A-13, A-55.
 - MTA-STS / DANE for the recipient side, SPF/DKIM/DMARC of the sender domain (README "Before production" already lists
   them): ops.
+
+## Lead review fixes (2026-11-27)
+- S1: `NotificationConfigGuard` reads `spring.mail.properties` through the Binder (what `MailProperties` receives), so a
+  higher-priority bracket key `spring.mail.properties[mail.smtp.starttls.required]=false` can no longer pass behind the yml
+  value. In deployed profiles it also refuses `spring.mail.protocol` other than `smtp`/`smtps` (with `smtps` the
+  `mail.smtps.*` keys are checked, implicit TLS), `ssl.trust` containing `*` (smtp and smtps) and any custom
+  `socketFactory` key. Tests: `NotificationConfigGuardTests.aBracketKeyCannotTurnTlsOffBehindTheYmlValue`,
+  `trustAllCustomSocketFactoriesAndOtherProtocolsAreRefused`.

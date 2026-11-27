@@ -5,7 +5,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import java.util.Map;
 
 /**
- * Uniform error body for every 400, 403, 404, 409, 413, 415 and 429. {@code fieldErrors} is never null. {@code details}
+ * Uniform error body for every 4xx the API sends and for 500 (INTERNAL_ERROR with details.reference). {@code fieldErrors} is never null. {@code details}
  * is an optional object (candidates, attemptsLeft, retryAfterSeconds, reason) serialised only when present, so every
  * body without it is byte-for-byte what it was.
  */

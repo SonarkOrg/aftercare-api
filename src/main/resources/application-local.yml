@@ -3,6 +3,10 @@ spring:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/aftercare}
     username: ${DB_USERNAME:aftercare}
     password: ${DB_PASSWORD:aftercare}
+  flyway:
+    # local: migrate as the same role the app uses (whatever spring.datasource.* resolves to)
+    user: ${FLYWAY_USER:${spring.datasource.username}}
+    password: ${FLYWAY_PASSWORD:${spring.datasource.password}}
   jpa:
     hibernate:
       ddl-auto: validate

@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-49 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.1 "Communications", §8.2); risk R-28 |
 | Severity / gate | High / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code (API + web) |
 | Size | M (1-2 days) |
 | Depends on | PRIV-A-52 (`DeploymentProfiles.allowsLogProviders`) |
@@ -89,3 +89,8 @@ core dictionaries and `fixtures.ts` are P1B-FE-0 files. Build after the 1B merge
   rows becoming `SENT` (API journal, p1a live run), and the startup refusal already covers every deployed profile.
 - Whether a deployed `dev` environment may use `log` follows the README ("outside local/dev"); `dev` must then never
   hold real data (A-28).
+
+## Lead review note (2026-11-27)
+- N4 [PO]: `dev` counts as deployed but still accepts the `log` providers (as this ticket says), so rows are marked SENT
+  there while nothing is sent. If a `dev` environment can ever hold real patient data, the privacy officer must know;
+  the safe answer is "never real data in dev" (A-28).

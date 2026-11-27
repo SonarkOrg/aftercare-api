@@ -1,5 +1,6 @@
 package com.aftercare.aftercareapi.Services;
 
+import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Enums.AlertSeverity;
 import com.aftercare.aftercareapi.Enums.EmailProvider;
 import com.aftercare.aftercareapi.Enums.SmsProvider;
@@ -129,6 +130,12 @@ public class ClinicSettingsService {
             f.error("appointmentReminderHours", "must be between 24 and 72");
         }
         f.check();
+        if (r.emailEnabled() && notificationProps.email().isOff()) {
+            throw ApiException.conflict("CHANNEL_NOT_CONFIGURED", "The e-mail provider is not configured");
+        }
+        if (r.smsEnabled() && notificationProps.sms().isOff()) {
+            throw ApiException.conflict("CHANNEL_NOT_CONFIGURED", "The SMS provider is not configured");
+        }
         List<String> changed = new ArrayList<>();
         if (s.isEmailEnabled() != r.emailEnabled()) changed.add("emailEnabled");
         if (s.isSmsEnabled() != r.smsEnabled()) changed.add("smsEnabled");
@@ -164,8 +171,10 @@ public class ClinicSettingsService {
     }
 
     private NotificationSettingsDTO notificationsDto(ClinicSettings s) {
-        EmailProvider email = "smtp".equalsIgnoreCase(notificationProps.email().provider()) ? EmailProvider.SMTP : EmailProvider.LOG;
-        SmsProvider sms = "twilio".equalsIgnoreCase(notificationProps.sms().provider()) ? SmsProvider.TWILIO : SmsProvider.LOG;
+        EmailProvider email = notificationProps.email().isOff() ? EmailProvider.OFF
+                : "smtp".equalsIgnoreCase(notificationProps.email().provider()) ? EmailProvider.SMTP : EmailProvider.LOG;
+        SmsProvider sms = notificationProps.sms().isOff() ? SmsProvider.OFF
+                : "twilio".equalsIgnoreCase(notificationProps.sms().provider()) ? SmsProvider.TWILIO : SmsProvider.LOG;
         return new NotificationSettingsDTO(s.isEmailEnabled(), s.isSmsEnabled(), email, sms, s.isCheckInReminderEnabled(),
                 s.getCheckInReminderTime(), s.isAppointmentReminderEnabled(), s.getAppointmentReminderHours(),
                 s.isMissedCheckInEnabled(), s.getMissedCheckInCutoff(), s.getNotificationsUpdatedAt(),

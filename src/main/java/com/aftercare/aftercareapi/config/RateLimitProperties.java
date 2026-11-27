@@ -5,11 +5,16 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
 
 import java.util.List;
 
-/** {@code aftercare.rate-limit.*}: public endpoint token buckets. Defaults: 60/min per IP, 30/min per code, 10 failures then 1/min. */
+/**
+ * {@code aftercare.rate-limit.*}: public endpoint token buckets. Defaults: 60/min per IP, 30/min per code, 10 failures
+ * then 1/min. {@code directExposure} declares that clients reach the API without a reverse proxy, so an empty
+ * {@code trustedProxies} list is intended (refused outside local and test otherwise, PRIV-A-21).
+ */
 @ConfigurationProperties("aftercare.rate-limit")
 public record RateLimitProperties(
         @DefaultValue("true") boolean enabled,
         @DefaultValue List<String> trustedProxies,
+        @DefaultValue("false") boolean directExposure,
         @DefaultValue("10000") int maxKeys,
         Bucket perIp,
         Bucket perCode,

@@ -8,8 +8,10 @@ The API is an OAuth2 resource server: every `/api/**` call needs an Auth0 access
 | Variable | Required | Default | Description |
 | --- | --- | --- | --- |
 | `DB_URL` | no | `jdbc:postgresql://localhost:5432/aftercare` | JDBC URL |
-| `DB_USERNAME` | no | `postgres` | Database user |
-| `DB_PASSWORD` | yes | none | Database password |
+| `SPRING_PROFILES_ACTIVE` | yes | none | Exactly one of `local`, `test`, `dev`, `qa`, `staging`, `prod`; startup fails with none or several (`test` is for the H2 test suite only) |
+| `DB_USERNAME` | yes (not for profile `local`) | none | Runtime database role. In dev/qa/staging/prod it must NOT be a superuser or own the schema; see [Database roles](#database-roles) |
+| `DB_PASSWORD` | yes (not for profile `local`) | none | Password of the runtime role |
+| `FLYWAY_USER`, `FLYWAY_PASSWORD` | in deployed profiles | `DB_USERNAME`, `DB_PASSWORD` | Schema-owner role used only by Flyway migrations; if left to the default the ownership guard stops the start |
 | `AUTH0_ISSUER_URI` | yes (not for profile `local`) | none | Auth0 issuer, e.g. `https://<tenant>.ca.auth0.com/` (keep the trailing slash) |
 | `AUTH0_AUDIENCE` | yes (not for profile `local`) | none | Auth0 API identifier the token must be issued for |
 | `CORS_ALLOWED_ORIGINS` | no | `http://localhost:4200` | Comma-separated frontend origins |
@@ -17,22 +19,25 @@ The API is an OAuth2 resource server: every `/api/**` call needs an Auth0 access
 | `FLYWAY_BASELINE_ON_MIGRATE` | no | `false` | Set to `true` once, only to adopt a database created by the previous (`ddl-auto`) release; see [Migrations](#migrations) |
 | `BOOTSTRAP_ADMIN_SUB` | first start only | empty | Auth0 `sub` of the first administrator; see [Roles & permissions](#roles--permissions) |
 | `FRONTEND_BASE_URL` | yes with a real email/SMS provider | empty | `https://` base URL of the web app, used for the `/q/{code}` links in messages (no trailing slash) |
-| `EMAIL_PROVIDER` | no | `log` | `log` (default, delivers nothing) or `smtp` |
+| `EMAIL_PROVIDER` | yes in qa, staging, prod | `log` | `smtp`, `off` (channel unavailable) or `log` (delivers nothing but marks rows `SENT`; accepted only in `local`, `test` and `dev`) |
 | `EMAIL_FROM` | with `smtp` | empty | Sender, e.g. `Clinique Saint-Laurent <no-reply@clinique.example>` |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD` | `SMTP_HOST` with `smtp` | empty, `587`, empty, empty | SMTP server |
-| `SMTP_AUTH`, `SMTP_STARTTLS` | no | `true`, `true` | SMTP authentication and STARTTLS |
-| `SMS_PROVIDER` | no | `log` | `log` (default, delivers nothing) or `twilio` |
+| `SMTP_AUTH`, `SMTP_STARTTLS` | no | `true`, `true` | SMTP authentication; `SMTP_STARTTLS` now means STARTTLS is **required** (the client refuses to authenticate or send over a connection that does not upgrade to TLS) |
+| `SMTP_IMPLICIT_TLS` | no | `false` | `true` for implicit TLS (port 465); then `SMTP_STARTTLS` may be `false`. Outside `local` and `test` one of the two must be on, and server identity checking is always on |
+| `SMS_PROVIDER` | yes in qa, staging, prod | `log` | `twilio`, `off` (channel unavailable) or `log` (same rule as `EMAIL_PROVIDER`) |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER` | with `twilio` | empty | Twilio credentials and the sending number in E.164 (`+15145550100`) |
 | `NOTIFICATIONS_MAX_PER_HOUR` | no | `300` | Hourly cap on messages sent by this instance |
 | `RETENTION_PURGE_ENABLED` | no | `false` | Enables the scheduled retention job; see [Retention](#data-retention) |
 | `RETENTION_DRY_RUN` | no | `true` | While `true` the scheduled job only counts; real deletion needs `false` **and** `RETENTION_PURGE_ENABLED=true` |
-| `RATE_LIMIT_ENABLED` | no | `true` | Rate limits on `/api/public/**`; see [Public rate limits](#public-rate-limits) |
-| `RATE_LIMIT_TRUSTED_PROXIES` | behind a proxy | empty | Comma-separated IPs/CIDRs of your reverse proxy or load balancer (the only peers whose `X-Forwarded-For` is honoured) |
+| `RATE_LIMIT_ENABLED` | no | `true` | Rate limits on `/api/public/**`; see [Public rate limits](#public-rate-limits). `false` is refused in dev, qa, staging and prod |
+| `RATE_LIMIT_TRUSTED_PROXIES` | behind a proxy | empty | Comma-separated IPs/CIDRs of your reverse proxy or load balancer (the only peers whose `X-Forwarded-For` is honoured). Empty is refused in deployed profiles unless `RATE_LIMIT_DIRECT_EXPOSURE=true`; a bad entry, a `/0` (any profile) or a range wider than /8 (IPv4) or /32 (IPv6) is refused |
+| `RATE_LIMIT_DIRECT_EXPOSURE` | no | `false` | `true` declares that clients reach the API without a reverse proxy (an empty proxy list is then intended) |
+| `APP_INSTANCES` | no | `1` | Declaration of how many instances run against this database. Rate limits live in memory per instance, so a deployed profile refuses a value above 1 (one instance per clinic) |
 | `JOBS_ENABLED` | no | `true` | `false` turns every scheduled job off on this instance |
 
 `DDL_AUTO` no longer exists: Hibernate only **validates** the schema (`ddl-auto: validate` in every profile). Schema changes are Flyway migrations.
 
-Startup fails with a clear message (never containing a secret) when `EMAIL_PROVIDER=smtp` has no `SMTP_HOST`/`EMAIL_FROM`, `SMS_PROVIDER=twilio` has a blank credential or a `TWILIO_FROM_NUMBER` that is not E.164, a provider value is unknown, or a real provider is used without an `https://` `FRONTEND_BASE_URL` (profile `local` also accepts `http://localhost`).
+Startup fails with a clear message (never containing a secret) when `EMAIL_PROVIDER=smtp` has no `SMTP_HOST`/`EMAIL_FROM`, `SMS_PROVIDER=twilio` has a blank credential or a `TWILIO_FROM_NUMBER` that is not E.164, a provider value is unknown, or a real provider is used without an `https://` `FRONTEND_BASE_URL` (profile `local` also accepts `http://localhost`). Outside `local` and `test` it also fails when SMTP would not use TLS (`SMTP_STARTTLS=false` without `SMTP_IMPLICIT_TLS=true`) or server identity checking is off, and, in `qa`, `staging` and `prod`, when a provider is `log` (it would mark messages `SENT` while nothing leaves the server): choose the real provider or `off`. With a provider `off`, `POST …/send-link` answers `409 CHANNEL_DISABLED`, queued rows are cancelled, and Settings cannot switch that channel on (`409 CHANNEL_NOT_CONFIGURED`). Deployed profiles also refuse to start with rate limits off, no declared reverse proxy, a malformed proxy entry, or more than one instance (see [Public rate limits](#public-rate-limits)).
 
 > All clinical content (questions, thresholds, flags) is a development placeholder. A clinician must validate it before use with real patients.
 
@@ -42,11 +47,11 @@ The Postman collections in `Postman/` predate the current API and are stale.
 
 ## Local development (no Auth0)
 
-Profile `local` uses Postgres 16 from docker-compose, an HS256 dev token endpoint and seed data. It binds to `127.0.0.1` only.
+Profile `local` uses Postgres 16 from docker-compose, an HS256 dev token endpoint and seed data. It binds to `127.0.0.1` only, and refuses to start if `server.address` (for example `SERVER_ADDRESS`) is anything but a loopback literal.
 
 0. **Once, for this release**: `docker compose down -v`. The schema is now built by Flyway and the seeder reseeds; an old `ddl-auto` volume would not match (see [Migrations](#migrations) to adopt a real database instead).
 1. `docker compose up -d`
-2. Leave `AUTH0_ISSUER_URI` unset (startup fails if it is set together with profile `local`, or if `prod`, `staging` or `qa` is also active).
+2. Leave `AUTH0_ISSUER_URI` unset (startup fails if it is set together with profile `local`, or if `dev`, `qa`, `staging` or `prod` is also active).
 3. `./mvnw spring-boot:run -Dspring-boot.run.profiles=local`
 4. `curl localhost:8080/dev/token` returns `{"accessToken": "...", "tokenType": "Bearer", "expiresIn": 28800, "sub": "dev|admin-1"}`. Use it as `Authorization: Bearer <accessToken>`. With no parameter you are the seeded administrator. To test the other roles use `?role=`:
 
@@ -57,7 +62,7 @@ Profile `local` uses Postgres 16 from docker-compose, an HS256 dev token endpoin
    | `NURSE` | `dev\|nurse-1` | Dev Nurse |
    | `RECEPTION` | `dev\|reception-1` | Dev Reception |
 
-   `?sub=<sub>` (`[A-Za-z0-9|_.:-]{1,64}`) issues a token for any subject; `?sub=dev|unlinked` has no staff member and gets `403 NOT_STAFF`, which is how to test the onboarding case. Passing both parameters, or an invalid value, is a 400 `VALIDATION_FAILED`.
+   `?sub=<sub>` (`[A-Za-z0-9|_.:-]{1,64}`) issues a token for a `dev|…` subject or one of the seeded logins above; any other subject is a `400 VALIDATION_FAILED` (a copy of real data must not be enterable as a real staff member); `?sub=dev|unlinked` has no staff member and gets `403 NOT_STAFF`, which is how to test the onboarding case. Passing both parameters, or an invalid value, is a 400 `VALIDATION_FAILED`.
 5. On first start (empty database) demo patients, follow-ups, alerts and appointments are seeded. The patient links are logged at INFO and are fixed:
    - `http://localhost:4200/q/dev-marie-checkin-code-00000000000000000000` (Marie, daily check-in)
    - `http://localhost:4200/q/dev-jean-checkin-code-000000000000000000000` (Jean, daily check-in)
@@ -80,6 +85,10 @@ Seed links expire after a few days (the follow-ups end and the appointments pass
 `mvn spring-boot:run -Dspring-boot.run.profiles=local` works too; `./mvnw` is the Maven wrapper (it downloads Maven on first use).
 
 Optional variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (defaults match docker-compose), `DEV_JWT_SECRET` (at least 32 bytes).
+
+## Database roles
+
+In `dev`, `qa`, `staging` and `prod` the API refuses to start when its database role (`DB_USERNAME`) is a superuser, has CREATEROLE/CREATEDB/BYPASSRLS/REPLICATION, owns the schema or its tables, or can CREATE in the schema. Migrations run as `FLYWAY_USER`. The SQL to create both roles is in [docs/deployment/database-roles.md](docs/deployment/database-roles.md). Profile `local` (and the H2 test suite, profile `test`) are exempt.
 
 ## Endpoints overview
 
@@ -284,7 +293,7 @@ The scheduled purge is **disabled by default** and runs in **dry-run** mode unti
 
 ## Public rate limits
 
-`/api/public/**` only, in memory with bounded LRU maps (10 000 keys each): 60 requests per minute per IP, 30 per minute per access code (keyed by the code's SHA-256, never the code), and failed lookups (404) per IP, 10 then 1 per minute. Over a limit the response is `429 RATE_LIMITED` ("Too many requests; try again later") with `Retry-After` (integer seconds) and `Cache-Control: no-store`; CORS exposes `Retry-After`. `X-Forwarded-For` is honoured only when the direct peer is in `RATE_LIMIT_TRUSTED_PROXIES` (IPs or CIDRs; the header is read right to left, skipping trusted proxies). Limits are per instance (N instances allow N times the limit) and the staff API is not rate limited in this release, except the front-desk patient search (see [Front desk](#front-desk-health-card-and-search)).
+`/api/public/**` only, in memory with bounded LRU maps (10 000 keys each): 60 requests per minute per IP, 30 per minute per access code (keyed by the code's SHA-256, never the code), and failed lookups (404) per IP, 10 then 1 per minute. Over a limit the response is `429 RATE_LIMITED` ("Too many requests; try again later") with `Retry-After` (integer seconds) and `Cache-Control: no-store`; CORS exposes `Retry-After`. `X-Forwarded-For` is honoured only when the direct peer is in `RATE_LIMIT_TRUSTED_PROXIES` (IPs or CIDRs; the header is read right to left, skipping trusted proxies). Limits are per instance (N instances allow N times the limit), so in dev, qa, staging and prod startup fails when `APP_INSTANCES` is above 1, when `RATE_LIMIT_ENABLED=false`, when `RATE_LIMIT_TRUSTED_PROXIES` is empty without `RATE_LIMIT_DIRECT_EXPOSURE=true`, or when an entry is not an IP or CIDR or is wider than /8 (IPv4) or /32 (IPv6) (a `/0` is refused in every profile); and the staff API is not rate limited in this release, except the front-desk patient search (see [Front desk](#front-desk-health-card-and-search)).
 
 ## What you must provide before production
 

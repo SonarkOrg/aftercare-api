@@ -28,6 +28,8 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(PublicRateLimitFilter.class);
     private static final String CODE_PREFIX = "/api/public/q/";
+    /** Decodes, drops ;params and collapses // like the MVC lookup path. */
+    private static final org.springframework.web.util.UrlPathHelper PATHS = new org.springframework.web.util.UrlPathHelper();
 
     private final BucketMap<String> perIp;
     private final BucketMap<String> perCode;
@@ -71,8 +73,12 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
         }
     }
 
-    private static String codeOf(HttpServletRequest request) {
-        String path = request.getRequestURI().substring(request.getContextPath().length());
+    /**
+     * The code segment of the DECODED, normalised path, the one Spring MVC matches (review S6): keying on the raw URI let
+     * {@code /api/%70ublic/q/{code}} or a percent-encoded code reach the controller without spending a per-code token.
+     */
+    static String codeOf(HttpServletRequest request) {
+        String path = PATHS.getPathWithinApplication(request);
         if (!path.startsWith(CODE_PREFIX)) {
             return null;
         }

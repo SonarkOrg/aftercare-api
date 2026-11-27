@@ -155,7 +155,8 @@ public class NotificationService {
         if (p.getContactConsent() != ContactConsent.GRANTED) {
             throw fail(automated, ApiException.conflict("NO_CONSENT", "The patient has not consented to notifications"));
         }
-        boolean enabled = channel == NotificationChannel.EMAIL ? cfg.isEmailEnabled() : cfg.isSmsEnabled();
+        boolean off = channel == NotificationChannel.EMAIL ? props.email().isOff() : props.sms().isOff();
+        boolean enabled = !off && (channel == NotificationChannel.EMAIL ? cfg.isEmailEnabled() : cfg.isSmsEnabled());
         if (!enabled) {
             throw fail(automated, ApiException.conflict("CHANNEL_DISABLED", "This notification channel is disabled"));
         }

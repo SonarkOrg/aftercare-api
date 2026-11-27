@@ -10,7 +10,7 @@ spring:
       max-request-size: 11MB
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/aftercare}
-    username: ${DB_USERNAME:postgres}
+    username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
     driver-class-name: org.postgresql.Driver
   jpa:
@@ -30,6 +30,9 @@ spring:
     # Set FLYWAY_BASELINE_ON_MIGRATE=true once, only for a database created by the previous ddl-auto release (see README).
     baseline-on-migrate: ${FLYWAY_BASELINE_ON_MIGRATE:false}
     baseline-version: 1
+    # Migrations run as the schema owner; the runtime role (DB_USERNAME) must not own the schema (PRIV-A-52).
+    user: ${FLYWAY_USER:${DB_USERNAME}}
+    password: ${FLYWAY_PASSWORD:${DB_PASSWORD}}
   mail:
     # Only used when aftercare.notifications.email.provider=smtp
     host: ${SMTP_HOST:}
@@ -38,7 +41,13 @@ spring:
     password: ${SMTP_PASSWORD:}
     properties:
       mail.smtp.auth: ${SMTP_AUTH:true}
+      # TLS is mandatory outside local and test (NotificationConfigGuard, PRIV-A-46): STARTTLS must be offered and used
+      # (port 587), or set SMTP_IMPLICIT_TLS=true for implicit TLS (port 465).
       mail.smtp.starttls.enable: ${SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${SMTP_STARTTLS:true}
+      mail.smtp.ssl.enable: ${SMTP_IMPLICIT_TLS:false}
+      mail.smtp.ssl.checkserveridentity: true
+      mail.smtp.ssl.protocols: "TLSv1.2 TLSv1.3"
       mail.smtp.connectiontimeout: 10000
       mail.smtp.timeout: 10000
       mail.smtp.writetimeout: 10000
@@ -70,6 +79,12 @@ springdoc:
 
 server:
   port: 8080
+  error:
+    # Boot's /error body never carries a message, stack trace, binding errors or exception class (PRIV-A-48).
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+    include-exception: false
   tomcat:
     # so a too-large upload still gets a 413 body instead of a connection reset
     max-swallow-size: 20MB
@@ -85,15 +100,19 @@ aftercare:
   security:
     # Sub of the first administrator; used only while there is no active ADMIN (see README "Roles & permissions").
     bootstrap-admin-sub: ${BOOTSTRAP_ADMIN_SUB:}
+  deployment:
+    # Declaration only: rate limits are kept in memory per instance, so deployed profiles refuse more than one (PRIV-A-21).
+    instances: ${APP_INSTANCES:1}
   jobs:
     enabled: ${JOBS_ENABLED:true}
     instance-id: ${HOSTNAME:local}
   notifications:
     email:
-      provider: ${EMAIL_PROVIDER:log}           # log | smtp
+      # log only pretends to send (rows become SENT): refused in qa, staging and prod (PRIV-A-49). off = channel unavailable.
+      provider: ${EMAIL_PROVIDER:log}           # log | smtp | off
       from: ${EMAIL_FROM:}                      # required for smtp, e.g. "Clinique Saint-Laurent <no-reply@clinique.example>"
     sms:
-      provider: ${SMS_PROVIDER:log}             # log | twilio
+      provider: ${SMS_PROVIDER:log}             # log | twilio | off
       twilio:
         account-sid: ${TWILIO_ACCOUNT_SID:}
         auth-token: ${TWILIO_AUTH_TOKEN:}
@@ -115,6 +134,8 @@ aftercare:
   rate-limit:
     enabled: ${RATE_LIMIT_ENABLED:true}
     trusted-proxies: ${RATE_LIMIT_TRUSTED_PROXIES:}   # comma-separated IPs/CIDRs of your reverse proxy / load balancer
+    # Deployed profiles refuse to start with no trusted proxy unless clients reach the API directly (PRIV-A-21).
+    direct-exposure: ${RATE_LIMIT_DIRECT_EXPOSURE:false}
     max-keys: 10000
     per-ip: { capacity: 60, refill-per-minute: 60 }
     per-code: { capacity: 30, refill-per-minute: 30 }

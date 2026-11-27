@@ -26,8 +26,10 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * Issues and resolves patient access codes. The plaintext code is returned once and never stored or logged;
- * only its SHA-256 hex is persisted. Codes, hashes and public request paths must never be logged.
+ * Issues and resolves patient access codes. The code is looked up by its SHA-256 hex and also stored
+ * AES-GCM-encrypted (`code_enc`, AAD `access-link:{patientId}`) so that notifications can carry a working link;
+ * only the notification renderer may decrypt it. Codes, hashes and public request paths must never be logged or
+ * returned to a caller without CLINICAL_READ (A-44).
  */
 @Service
 public class AccessLinkService {

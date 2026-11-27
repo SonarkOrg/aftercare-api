@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-19 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.1 "Profil de développement"); risk R-20 |
 | Severity / gate | Medium / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code + repository check |
 | Size | S (< ½ day) |
 | Depends on | PRIV-A-52 (exclusive environment profiles; `test` profile for the suite) |

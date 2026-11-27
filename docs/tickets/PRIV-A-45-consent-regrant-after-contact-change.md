@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-45 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.2, appendix A); risk R-43 (rank 3, 12 → 6) |
 | Severity / gate | Critical / Prod |
-| Status | todo |
+| Status | desk part: implemented and lead-verified 2026-11-27 (review fixes S3/S4/N1/N2 applied, full gate green), awaiting commit; rest: todo |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (V8 adds `patients.email_changed_at` / `phone_changed_at` stamped by `PatientService.update`). Privacy officer: which of the three EFVP options the clinic uses (setting below, safe default built) and the wording of the old-contact notice. |
@@ -148,3 +148,26 @@ Start after 1B.
 - [PO] Window length (30 days default).
 - Applied pre-visit proposals (phase 1C) keep their own rule (journal [spec-r3]); they must call the same guard when 1C
   is built.
+
+## Desk part built (w1-consent, 2026-11-27; review fixes by the lead the same day)
+Done (no migration, no new column, no new Permission):
+- `ContactPreferencesService.checkRegrant`, called by `update` (contact-preferences) **and** `setConsent` (desk `PUT …/contact-consent`)
+  before any write: target GRANTED while the current value is not GRANTED, and the actor made **any** e-mail or phone change of
+  the patient within `aftercare.consent.regrant-window` (default `P30D`, as above) → `409 SECOND_PERSON_REQUIRED`, message
+  `Another staff member must record this consent after a contact change`. A later change by someone else does **not** free the
+  first changer (review S4); another staff member who changed nothing records it. Quick create and registration are not changes.
+- "Who changed it" comes from the `PATIENT_UPDATED` audit rows (field names `email`/`phone`, same transaction as the change;
+  `AuditEventRepository.existsContactChangeBy`), because 1B stamps only `email_changed_at`/`phone_changed_at` without the actor.
+  The `contact_changed_by_sub` column is therefore not needed for this part; add it with the rest if the guard must not depend on the audit log.
+- Refusal = `ConsentRegrantRefusedException`; the **controllers** (`NotificationController`, `DeskConsentController`, through
+  `ConsentRegrantAudit`) audit it after the rollback with `recordAccess` (review N1: no REQUIRES_NEW inside the service
+  transaction): `CONTACT_PREFERENCES_UPDATED`, detail `contactConsent; refused=same-person-after-contact-change; from=<OLD>`
+  (no new AuditAction, so no CHECK migration).
+- Web: `ERROR_CODE_KEYS.SECOND_PERSON_REQUIRED` → `error.code.SECOND_PERSON_REQUIRED` (fr-CA + en-CA text of the table above);
+  the desk fix panel and the contacts card already show `errors.text(...)`.
+Differences from the text above: no `regrantBasis`/`confirmed` (so a second person needs no basis yet: test 4 is partly
+covered), no policy setting, no `CONTACT_CONSENT_REGRANTED` row.
+Acceptance tests covered: 1, 2, 3, 6 (+29 d refused, +31 d allowed), 9, 10 (existing suites), 11 partly (409 text) —
+`ConsentRegrantTests` 8/8.
+Still todo: migration + stamp columns, `regrantBasis`, `CONFIRM_WITH_REASON` policy and settings, the old-contact notice
+(`CONTACT_CHANGED_NOTICE`, `recipient_enc`), basis select in the UI, tests 4-5, 7-8, 11 (rest).
