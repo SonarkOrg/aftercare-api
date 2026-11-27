@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-01 (`docs/compliance/README.md`, `efvp-produit.md` §10, §4.2, D4); risk R-01 |
 | Severity / gate | Critical / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 38f88c6, web fcb5037) |
 | Type | code |
 | Size | M (1-2 days, both repos) |
 | Depends on | Phase 1B merged (spec §11, V8: shortened mask, blind index, desk card endpoints). No owner decision needed: the EFVP and the README rule "No plaintext NAM mask anywhere" already decide it (P2 recommendation). |

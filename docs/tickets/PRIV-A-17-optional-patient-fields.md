@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-17 (`docs/compliance/README.md`, `efvp-produit.md` §4.1, §4.3, §10); non-compliance R-52 |
 | Severity / gate | Critical / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 38f88c6, web fcb5037) |
 | Type | code |
 | Size | M (1-2 days for the part 1B does not deliver) |
 | Depends on | Phase 1B merged (relaxed `PatientDTO`, nullable-safe patient file). [PO] the purpose of gender and address (A-17 row of §4.3) — the build ships with the most protective default below. |

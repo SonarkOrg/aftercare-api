@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-06 (`docs/compliance/README.md`, `efvp-produit.md` §10); risks R-03, R-04, R-16 |
 | Severity / gate | High / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 38f88c6, web fcb5037) |
 | Type | code + ops-doc |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged (`AccessPolicy`, `AppointmentService`, README owned by 1B packages). Part (d) link scope is PRIV-A-44. |

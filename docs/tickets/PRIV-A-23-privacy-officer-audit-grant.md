@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-23 (`docs/compliance/README.md`, `efvp-produit.md` §10); risk R-05 |
 | Severity / gate | High / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 38f88c6, web fcb5037) |
 | Type | code |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged (`MeControllerTests`, `StaffContextFilter` neighbours, fixtures). PRIV-A-24, A-25 and A-27 put their screens on the page created here. |

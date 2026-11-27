@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-40 (`docs/compliance/README.md`, `efvp-produit.md` §10, §9.3); risks R-60, R-61, R-62, R-63 |
 | Severity / gate | High / 1A (EFVP 1A = spec r3 phases **1A + 1B**) |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 38f88c6, web fcb5037) |
 | Type | code (gate tests + one settings resource) |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged; PRIV-A-01 (no NAM mask) for check 10 |

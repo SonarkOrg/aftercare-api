@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-02 (`docs/compliance/README.md`, `efvp-produit.md` §10 and §8.2); risks R-05, R-27, R-45, R-85 |
 | Severity / gate | Critical / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 38f88c6, web fcb5037) |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (it adds `AuditService.recordAccessBatch`, `PATIENT_CREATED` and re-creates the audit CHECK lists in V8). Feeds PRIV-A-24, PRIV-A-27. |

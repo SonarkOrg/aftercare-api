@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-17b (`docs/compliance/README.md`, `efvp-produit.md` §5.3, §10); risk R-04 |
 | Severity / gate | Medium / Prod |
-| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| Status | done (api 38f88c6, web fcb5037) |
 | Type | code |
 | Size | S-M (about 1 day) |
 | Depends on | Nothing technical. [PO] chooses the default wording and validates the texts; build default = NEUTRAL (most protective, art. 104). Coordinate with FD-1 §6.6 (SMS GSM-7) and with 1C, which owns `NotificationTemplates.java` in its phase (spec §9 table, P1C-BE-C). |
