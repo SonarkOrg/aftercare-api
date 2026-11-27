@@ -222,6 +222,16 @@ s'il est inscrit au contrat art. 77 (A-14); le critère TGV P11.19 sert de cible
 Source des phases 1A à 3 : `docs/specs/checkin-and-patient-access-spec.md` (sections 1 à 30). Les risques des phases
 1A à 3 sont évalués sur la conception; ils doivent être revus sur le code livré (section 12).
 
+**Correspondance avec la spécification r3 (2026-11-27).** La spécification a été redécoupée après la version 1.0 de
+ce document. Le présent document garde ses libellés : **EFVP 1A** (accueil et carte) = spéc. **1A « Arrive by name »**
+(V7 : arrivées, consentement en un clic `PUT …/contact-consent`, journal des lectures de rendez-vous) **+ 1B « Card and
+new patient »** (V8 : carte, recherche par NAM, création rapide, masque raccourci); **EFVP 1B** (préparer ma visite) =
+spéc. **1C** (V9); **EFVP 2** = spéc. 2 (V10); **EFVP 3** = spéc. 3 (V11). Deux points de la spécification r3 touchent
+cette EFVP : (1) le nouveau `PUT /api/patients/{id}/contact-consent` (`PATIENT_WRITE`) rend le rétablissement du
+consentement après un changement de coordonnée encore plus rapide (R-43 : A-45 doit le couvrir); (2) le masque
+raccourci `•••• •••• ••12` **ne supprime pas R-01** (voir §4.2 et A-01). Une renumérotation complète est prévue à la
+version 1.2.
+
 ### 1.4 Ce que l'EFVP ne couvre pas
 
 Voir l'annexe C. En bref : la facturation RAMQ, le DSQ et toute intégration gouvernementale (inexistants), la question
@@ -425,44 +435,59 @@ gouvernance exigé pour l'Annexe II, r.2 art. 8 [V]), pas l'analyse.
 
 Test appliqué (guide CAI, par analogie, et guide du Commissariat fédéral) : objectif légitime et important; lien
 rationnel; atteinte minimale (aucune option moins intrusive aussi efficace); avantages supérieurs aux inconvénients.
-Fondement : LRSSS art. 13 — un organisme ne recueille que les renseignements **nécessaires** à sa mission [V].
+Fondement : LRSSS art. 13 — un organisme ne recueille que les renseignements **nécessaires** à sa mission [V]; la
+collecte en contravention est une infraction (art. 160 par. 2) [V].
+
+**Chaque conclusion ci-dessous est une proposition du fournisseur.** La conclusion appartient à la clinique : elle la
+consigne dans la dernière colonne (ou dans l'annexe §5). Les durées de conservation renvoient au tableau de l'annexe
+§7, que la clinique remplit.
 
 ### 4.1 Tableau par élément
 
-| Élément | Nécessaire pour | Obligatoire? | Option moins intrusive examinée | Conclusion |
-|---|---|---|---|---|
-| Prénom, nom | Identifier le patient, éviter l'erreur de dossier | Oui | Aucune | Proportionné |
-| Date de naissance | Distinguer les homonymes; doublons (1A); étape d'identité (1B); règles d'âge (14 ans, 18 ans) | Oui au comptoir (1A); aujourd'hui exigée par le formulaire | Aucune pour les règles d'âge | Proportionné |
-| Courriel, téléphone | Envoyer le lien et les rappels (F4) | **Non** à partir de 1A (aujourd'hui exigés : à corriger) | Les rendre facultatifs (D11) | Proportionné une fois facultatif |
-| Sexe/genre (texte libre), ville, province, code postal | Aujourd'hui : exigés par le formulaire, **sans finalité démontrée** dans le produit | Aujourd'hui oui | Facultatifs (D11); retirer l'adresse si aucune finalité [PO] | **Non démontré** — action A-17 |
-| NAM | Voir 4.2 | **Jamais obligatoire** | Pas de NAM du tout; NAM saisi seulement pour les services assurés | Proportionné sous conditions |
-| Échéance de la carte (année-mois) | Prévenir le blocage au comptoir (carte échue : 30 s → 3-5 min, recherche) | Non | Ne rien conserver et demander à chaque visite | Proportionné (facultatif, une fois par carte) |
-| Antécédents (allergies, médicaments, interventions, diagnostics) | Sécurité du suivi postopératoire | Selon le clinicien | Saisie libre minimale | Proportionné [CL] |
-| Réponses quotidiennes et préalables | Détection précoce de complications; préparation | Pour le patient, facultatif (il peut ne pas répondre) | Appels téléphoniques de suivi (moins de données écrites, mais plus coûteux pour la clinique et moins réguliers) | Proportionné; ne recueillir que les questions utiles; contenu clinique **à valider** [CL] |
-| Alertes (inférées) | Attirer l'attention d'un clinicien; **aucune décision automatisée sur la personne** : un humain décide | — | — | Proportionné; seuils **à valider** [CL] |
-| Messages libres | Questions du patient sans appel | Facultatif | — | Proportionné; risque de contenu excessif (avertir le patient de ne pas écrire d'urgence ou d'info non nécessaire [PO]) |
-| Contacts d'urgence (tiers) | Joindre un proche en cas de besoin | Facultatif | — | Proportionné; informer le patient qu'il fournit l'info d'un tiers [PO] |
-| Documents | Continuité des soins | Selon le clinicien | — | Proportionné |
-| Journal d'accès (personnel) | Reddition de comptes; droit du patient de savoir qui a eu accès (art. 18) | Oui | — | Proportionné; éviter le texte libre (R-10) |
-| Adresse IP (en mémoire) | Limitation de débit anti-abus | Oui pour les pages publiques | Ne pas la persister (déjà le cas) | Proportionné |
-| Arrivée (heure, source, auteur) — 1A | Remplacer le papier; indicateurs d'attente | — | — | Proportionné |
-| Noms normalisés — 1A | Recherche rapide, doublons | — | Calcul à la volée (impossible à indexer) | Proportionné |
-| Hachage à clé du NAM — 1A | Retrouver un dossier par carte sans déchiffrer toutes les lignes | — | SHA-256 nu (réversible par énumération : refusé); déchiffrer chaque ligne (coûteux et plus risqué) | Proportionné, avec plafond de 120 recherches/h/personne et journal |
-| Date de naissance sur la page publique — 1B | Facteur de connaissance faible pour ouvrir des données **masquées** et des propositions | — | NAM (refusé : oracle d'existence, A-29 art. 9.0.0.1) | Proportionné vu ce qu'elle ouvre |
-| Identifiant de connexion, clé d'accès — 2 | Authentifier le patient | — | Mot de passe (refusé : défaillance chez les aînés) | Proportionné |
-| Méthode de vérification d'identité — 2 | Prouver le niveau VERIFIED | — | Conserver une copie de pièce (refusé) | Proportionné : on note la **méthode**, jamais l'image |
-| Type, date et révision de la pièce de représentation — 3 | Justifier l'accès d'un représentant | — | Copie de la pièce (refusée par défaut [PO]) | Proportionné |
+| Élément | Finalité précise | Pourquoi il est nécessaire | Alternative examinée → raison du rejet | Conservation | Qui y accède et pourquoi | Proposition du fournisseur | Conclusion de la clinique |
+|---|---|---|---|---|---|---|---|
+| Prénom, nom | Identifier le patient au comptoir, au téléphone, au suivi; prénom dans les envois | Sans nom, le personnel ne peut ni reconnaître le patient ni éviter l'erreur de dossier (R-24) | Identifiant numérique seul → rejeté : erreurs de dossier, le patient se présente par son nom. Nom de famille dans les envois → rejeté (déjà absent) | Durée du dossier (annexe §7) | Les 4 rôles : accueil et soins | Nécessaire | ____ |
+| Date de naissance — usage (a) bon dossier | Distinguer les homonymes; détecter les doublons (1A) | Le nom seul ne distingue pas les homonymes | Nom seul → rejeté (homonymes); NAM → rejeté (facultatif, décision P1) | Durée du dossier | Les 4 rôles, dans la fiche | Nécessaire | ____ |
+| Date de naissance — usage (b) règles d'âge | Seuil de 14 ans (A-26, art. 6 al. 4, 21-24) et de 18 ans | Le seuil des 14 ans se calcule au jour près | Année seule → rejetée (imprécise au seuil); case « mineur » saisie → rejetée (se périme, saisie en double) | Durée du dossier | Calcul du système | Nécessaire | ____ |
+| Date de naissance — usage (c) facteur public (1B) | Ouvrir l'étape « préparer ma visite » sur la page du lien | Le lien seul ne prouve pas que c'est le patient | Aucun facteur → rejeté (le lien seul ouvrirait coordonnées et consentement); NAM → rejeté (oracle d'existence, A-29 art. 9.0.0.1); code à usage unique par texto → examiné, rejeté par le fournisseur (un envoi de plus, R-04, R-56) — **décision [PO]** | Rien de plus n'est conservé (comparaison seulement) | Toute personne qui détient le lien **peut tenter** la date : un proche qui la connaît passe l'étape (R-70) | Proportionné **seulement** si ce qu'elle ouvre reste masqué | ____ |
+| Courriel, téléphone | Envoyer le lien et les rappels (F4) | Seulement si le patient accepte les envois | Facultatifs, lien remis sur papier ou appel → **retenu** | Durée du dossier; effacés si le patient les retire | Les 4 rôles; destinataire masqué dans la file | Facultatifs. **Aujourd'hui obligatoires : non-conformité R-52** (A-17) | ____ |
+| Sexe/genre (texte libre) | **Aucune** dans le produit : aucune règle, aucun envoi, aucun calcul ne l'utilise [C] | Non démontré | Ne pas le recueillir → proposé; ne jamais le dériver du NAM | — | Les 4 rôles (dont la liste) | Facultatif et masquable par la clinique; **aujourd'hui exigé : R-52** | ____ |
+| Ville, province, code postal | **Aucune** dans le produit [C] | Non démontré | Ne pas les recueillir → proposé | — | Les 4 rôles (dont la liste) | Facultatifs et masquables; **aujourd'hui exigés : R-52** | ____ |
+| NAM | Voir 4.2 | **À démontrer par la clinique** (P1, Q1) | Recherche nom + date de naissance (déjà prévue) → voir 4.2 | Durée du dossier si conservé | Pose : cliniciens; révélation : cliniciens et ADMIN, motif, journal | **Non recueilli par défaut** jusqu'à P1 | ____ |
+| Échéance de la carte (année-mois) | Prévenir le blocage au comptoir | Carte échue : l'arrivée passe de 30 s à 3-5 min (recherche Lespérance 2025) | Demander à chaque visite → rejeté : c'est la cause du délai; ne rien conserver → rejeté pour la même raison | Jusqu'à la carte suivante | Accueil (pose), 4 rôles (lecture) | Facultatif | ____ |
+| Antécédents (allergies, médicaments, interventions, diagnostics) | Sécurité du suivi postopératoire | **À décider [CL]** : quels antécédents sont nécessaires au suivi de chaque spécialité | Aucun antécédent dans ce produit (renvoi au DMÉ de la clinique) → à peser [CL] : moins de données ici, mais double consultation; saisie libre minimale → à peser [CL] | Durée du dossier | `CLINICAL_READ` : soins | **À décider [CL]** | ____ |
+| Réponses quotidiennes (suivi) | Détecter tôt une complication | Sans réponses, aucune alerte | Appels téléphoniques → rejeté par le fournisseur : moins réguliers, plus coûteux pour la clinique; mais moins de données écrites → **à peser [CL]**. Participation **facultative** : le patient en est informé et le refus est **sans conséquence sur les soins [CL]** (avis, annexe §6.1) | Suivi + durée de l'annexe §7 | `CLINICAL_READ` | Proportionné si seules les questions utiles sont posées et le contenu validé (A-53) | ____ |
+| Réponses préalables (rendez-vous) | Préparer la visite | Évite la reprise des questions au comptoir | Questionnaire papier au comptoir → rejeté : saisie en double pour l'accueil | Durée du dossier (non purgeable aujourd'hui, A-10) | `CLINICAL_READ`; la réception voit l'existence et le nombre de signaux | Proportionné si contenu validé (A-53) | ____ |
+| Alertes (inférées) | Attirer l'attention d'un clinicien | Repère les réponses à risque sans tout relire | Lecture manuelle de toutes les réponses → rejetée : délai de détection; aucune décision automatisée sur la personne : un humain décide; analyse art. 15 au §5.3 | Comme le suivi | `CLINICAL_READ` | Proportionné si seuils validés (A-53) | ____ |
+| Messages libres | Questions du patient sans appel | Les appels interrompent l'accueil (douleur principale de la recherche) | Téléphone seulement → rejeté (interruptions); formulaire fermé → rejeté (ne couvre pas les questions imprévues) | Annexe §7 (purgeable) | `CLINICAL_READ` (et aujourd'hui toute personne qui détient un lien, R-27) | Proportionné avec un avis « pas d'urgence, pas de renseignement non nécessaire » [PO] | ____ |
+| Contacts d'urgence (tiers) | Joindre un proche en cas de besoin | Seulement si le suivi peut exiger de joindre un proche | Ne pas les tenir dans ce produit (DMÉ) → **à examiner par la clinique** | Durée du dossier (non purgeable aujourd'hui) | Les 4 rôles | Facultatifs; informer le patient qu'il fournit l'information d'un tiers [PO] | ____ |
+| Documents | Continuité du suivi (congé, consignes, résultats) | Le suivi s'appuie sur les consignes de congé | Garder seulement les documents remis au patient; renvoyer au DMÉ → **à examiner [CL]** | Annexe §7 (actifs non purgeables, A-10) | `CLINICAL_READ` | À décider par type de document [CL] | ____ |
+| Journal d'accès | Sécurité et reddition de comptes (art. 105 al. 2 par. 3°; r.2 art. 6-7) — **ce n'est pas l'instrument de l'art. 18**, qui passe par le registre art. 265 (§5.4) | Sans journal, aucune enquête ni revue annuelle | Journal sans nom → rejeté (inutile pour enquêter); motifs en texte libre → rejeté (R-10, A-15) | Annexe §7 (12 mois minimum dans le produit) | ADMIN; auditeur (A-23) | Nécessaire | ____ |
+| Adresse IP (en mémoire) | Limitation de débit anti-abus des pages publiques | Empêche l'énumération des liens | Aucune limite → rejeté; persister → rejeté (déjà le cas) | Non conservée | Système | Nécessaire | ____ |
+| Arrivée (heure, source, auteur) — 1A | Remplacer la liste papier; indicateurs d'attente | Une case cochée ne permet pas le délai d'attente | Case « arrivé » sans heure → examinée, rejetée par le fournisseur (indicateurs perdus) — **décision de la clinique** | Comme le rendez-vous | Les 4 rôles | Proportionné | ____ |
+| Noms normalisés — 1A | Recherche rapide, doublons | Recherche tolérante aux accents | Calcul à la volée → rejeté (impossible à indexer) | Comme le dossier | Système | Proportionné | ____ |
+| Hachage à clé du NAM — 1A | Retrouver un dossier par carte | Sans index, déchiffrer chaque ligne | SHA-256 nu → rejeté (réversible par énumération); déchiffrer chaque ligne → rejeté (coûteux, plus risqué) | Comme le NAM | Système; jamais renvoyé | Proportionné **si** le NAM est jugé nécessaire (P1), avec plafond de 120 recherches/h/personne et journal | ____ |
+| Identifiant de connexion, clé d'accès — 2 | Authentifier le patient | Mon dossier exige un compte | Mot de passe → rejeté (défaillance chez les aînés) | Durée du compte | Système | Proportionné | ____ |
+| Méthode de vérification d'identité — 2 | Prouver le niveau VERIFIED | Ouvre tout le dossier | Copie de pièce → rejetée | Durée du compte | ADMIN | Proportionné : la **méthode**, jamais l'image | ____ |
+| Type, date et révision de la pièce de représentation — 3 | Justifier l'accès d'un représentant | Fondement légal de l'accès (art. 22-26) | Copie de la pièce → rejetée par défaut [PO] | Durée de la représentation | ADMIN | Proportionné | ____ |
 
 ### 4.2 Le NAM (numéro d'assurance maladie) — analyse détaillée
 
-**Ce que le NAM est.** Un identifiant unique de la RAMQ composé de 4 lettres (nom de famille à la naissance et
-prénom), de 6 chiffres qui sont la date de naissance (+50 au mois pour le sexe féminin à la naissance) et de 2
-caractères administratifs opaques. Aucun algorithme public de caractère de contrôle n'existe [V absence; voir
+**Ce que le NAM est.** Un identifiant unique de la RAMQ composé de 4 lettres (les 3 premières du nom de famille à la
+naissance et la première du prénom usuel), de 6 chiffres qui sont la date de naissance (+50 au mois pour le sexe
+féminin à la naissance) et de 2 caractères administratifs opaques. Conséquence : avec le nom, le prénom, la date de
+naissance et le sexe en clair, **seuls les 2 derniers caractères** manquent pour reconstruire le NAM de tout patient
+dont le nom actuel est le nom de naissance. Aucun algorithme public de caractère de contrôle n'existe [V absence; voir
 `docs/research/health-card-and-patient-access.md`].
 
-**Pourquoi le conserver.** Facturation des services assurés par la clinique (hors produit), échange avec d'autres
-établissements, et, à partir de 1A, retrouver le bon dossier en une lecture de carte. Le produit ne fait aucune
-facturation ni vérification d'admissibilité RAMQ.
+**Pourquoi le conserver — nécessité dans CE produit à démontrer par la clinique (P1, Q1).** Le produit ne fait
+aucune facturation ni vérification d'admissibilité RAMQ et n'échange avec aucun autre établissement (annexe C) : la
+facturation, si elle existe, se fait dans un autre système, et y conserver le NAM ne démontre pas qu'il faille le
+conserver une seconde fois ici. Le seul usage dans le produit est, à partir de 1A, de retrouver un dossier par une
+lecture de carte : c'est une **commodité**. **Alternative moins intrusive** : la recherche par nom et date de
+naissance, déjà prévue en 1A. **Si la clinique ne facture pas depuis ce produit et n'a pas d'autre usage documenté du
+NAM dans ce produit, elle ne le conserve pas.** Défaut du produit en 1A : **NAM non recueilli** tant que P1 n'est pas
+consignée.
 
 **Limites légales.** La carte ne peut être *exigée* que pour des services assurés (A-29 art. 9.0.0.1) et seul un
 « établissement » peut la garder; une clinique ne peut pas conserver la carte physique (art. 9.1) [V]. Conserver le NAM
@@ -482,21 +507,23 @@ P1 de la personne responsable** [PO].
 | Validation de structure seulement; jamais de rejet par un « chiffre de contrôle » maison; jamais de sexe dérivé du NAM; jamais de comparaison des lettres au nom actuel | Prévu 1A (`HealthNumbers.isValid` existe) |
 | Rien d'autre de la carte n'est conservé : aucune image, aucune trame de caméra, aucune charge brute de code-barres, aucun numéro de séquence | Existant (aucune image) et prévu |
 | Libellés « format correct » / « expire MM-AAAA », jamais « valide » | Prévu 1A |
-| **Masque en clair reconstructible** | **Lacune existante, R-01, action A-01** |
+| **Masque en clair reconstructible** | **Lacune existante, R-01, action A-01.** Le masque raccourci de la spécification r3 (`•••• •••• ••12`, à partir de V8) garde précisément les 2 caractères qui manquent : il **ne règle pas** R-01; seul un masque absent ou chiffré le règle |
 
-**Conclusion.** Le NAM est proportionné **seulement** comme donnée facultative, chiffrée, sans masque reconstructible,
-indexée par hachage à clé et jamais utilisée comme identifiant. Tant que A-01 n'est pas fait, le produit **ne doit pas
+**Conclusion proposée par le fournisseur.** Le NAM n'est proportionné que si la clinique démontre sa nécessité dans
+ce produit (P1), et **seulement** comme donnée facultative, chiffrée, sans masque en clair (ni l'ancien, ni le
+raccourci), indexée par hachage à clé et jamais utilisée comme identifiant. Conclusion de la clinique : ____. Tant que A-01 n'est pas fait, le produit **ne doit pas
 être décrit** comme protégeant le NAM au repos.
 
 ### 4.3 Décisions de nécessité que la clinique doit prendre (reportées dans l'annexe)
 
 | # | Décision | Défaut du produit |
 |---|---|---|
-| Q1 | La réception peut-elle chercher par NAM, poser un NAM sur un dossier qui n'en a pas et poser l'échéance (`HEALTH_CARD_CAPTURE`) sans jamais le voir? | Oui (sinon la saisie au comptoir est impossible) |
-| P1 | Conserver le NAM pour des soins non assurés? | NAM toujours facultatif |
-| P2 | Supprimer ou raccourcir le masque existant | Recommandé par le fournisseur : supprimer (A-01) |
+| Q1 | La réception peut-elle chercher par NAM, poser un NAM sur un dossier qui n'en a pas et poser l'échéance (`HEALTH_CARD_CAPTURE`) sans jamais le voir? | **Non** (permission attribuée à aucun rôle) jusqu'à la décision Q1 consignée |
+| P1 | Le NAM est-il nécessaire dans ce produit (facturation depuis ce produit, autre usage documenté)? Pour des soins non assurés? | **NAM non recueilli** jusqu'à la décision P1 consignée |
+| P2 | Supprimer le masque existant | Recommandé par le fournisseur : supprimer (A-01); le raccourcir ne suffit pas |
 | P9 | La clinique est-elle bien un « cabinet privé de professionnel » de l'Annexe II? | Présumé; la clinique confirme |
-| A-17 | Sexe/genre et adresse : quelle finalité? | Rendus facultatifs (1A) |
+| A-17 | Sexe/genre, adresse, courriel, téléphone : quelle finalité? | Facultatifs dès la production (A-17); la clinique peut masquer genre et adresse |
+| Q8 | La réception peut-elle inviter à Mon dossier (`PORTAL_INVITE`)? | **Non** jusqu'à la décision Q8 consignée |
 
 ---
 
