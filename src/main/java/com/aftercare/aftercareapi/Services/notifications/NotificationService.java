@@ -107,7 +107,7 @@ public class NotificationService {
     @Transactional
     public NotificationDTO sendAppointmentLink(Long appointmentId, NotificationChannel channel, Actor actor) {
         Appointment a = appointments.findByIdForUpdate(appointmentId).orElseThrow(() -> ApiException.notFound("Appointment not found")); // locks the target: the manual cap below is then atomic
-        if (!AppointmentService.linkUsable(a, Instant.now(clock))) {
+        if (!AppointmentService.linkUsable(a, Instant.now(clock), clock.getZone())) {
             throw ApiException.invalidState("Appointment link is not usable");
         }
         return toDto(enqueue(a.getPatient(), NotificationTemplate.APPOINTMENT_LINK, null, a.getId(), channel, false, null, actor));

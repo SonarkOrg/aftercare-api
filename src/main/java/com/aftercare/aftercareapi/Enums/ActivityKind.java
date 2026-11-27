@@ -16,7 +16,9 @@ public enum ActivityKind {
     DOCUMENT_UPLOADED(TimelineCategory.DOCUMENT),
     DOCUMENT_DELETED(TimelineCategory.DOCUMENT),
     MESSAGE_FROM_PATIENT(TimelineCategory.MESSAGE),
-    MESSAGE_TO_PATIENT(TimelineCategory.MESSAGE);
+    MESSAGE_TO_PATIENT(TimelineCategory.MESSAGE),
+    APPOINTMENT_ARRIVED(TimelineCategory.APPOINTMENT),
+    APPOINTMENT_ARRIVAL_UNDONE(TimelineCategory.APPOINTMENT);
 
     private final TimelineCategory category;
 

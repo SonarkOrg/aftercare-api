@@ -18,6 +18,7 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -83,6 +84,42 @@ class PatientControllerTests extends IntegrationTest {
 				.andExpect(jsonPath("$.id").value(id))
 				.andExpect(jsonPath("$.address.city").value("Montreal"))
 				.andExpect(jsonPath("$.password").doesNotExist());
+	}
+
+	@Test
+	void patientJsonCarriesTheOutputOnlyContactConsentAndPutNeverChangesIt() throws Exception {
+		long id = createPatient();
+		mockMvc.perform(get("/api/patients/" + id).with(staffAs(SUB_ADMIN)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.contactConsent").value("UNKNOWN"));
+		mockMvc.perform(put("/api/patients/" + id + "/contact-consent").with(staffAs(SUB_ADMIN))
+						.contentType(MediaType.APPLICATION_JSON).content("{\"contactConsent\":\"GRANTED\"}"))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/patients/" + id).with(staffAs(SUB_ADMIN)))
+				.andExpect(jsonPath("$.contactConsent").value("GRANTED"));
+		// a PUT that carries another value (and one that omits it) leaves the stored consent alone
+		String withWithdrawn = patientJson("Alice", "alice@example.com").replace("\"password\"", "\"contactConsent\": \"WITHDRAWN\", \"password\"");
+		mockMvc.perform(put("/api/patients/" + id).with(staffAs(SUB_ADMIN)).contentType(MediaType.APPLICATION_JSON).content(withWithdrawn))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.contactConsent").value("GRANTED"));
+		mockMvc.perform(put("/api/patients/" + id).with(staffAs(SUB_ADMIN)).contentType(MediaType.APPLICATION_JSON)
+						.content(patientJson("Alice", "alice@example.com")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.contactConsent").value("GRANTED"));
+		JsonNode list = objectMapper.readTree(mockMvc.perform(get("/api/patients").with(staffAs(SUB_ADMIN)))
+				.andReturn().getResponse().getContentAsString());
+		for (JsonNode n : list) {
+			if (n.get("id").asLong() == id) {
+				org.junit.jupiter.api.Assertions.assertEquals("GRANTED", n.get("contactConsent").asText());
+			}
+		}
+		// a client-supplied consent on registration does not stick either
+		String created = mockMvc.perform(post("/api/patients/register").with(staffAs(SUB_ADMIN)).contentType(MediaType.APPLICATION_JSON)
+						.content(withWithdrawn))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.contactConsent").value("UNKNOWN"))
+				.andReturn().getResponse().getContentAsString();
+		org.junit.jupiter.api.Assertions.assertNotNull(created);
 	}
 
 	@Test

@@ -36,6 +36,9 @@ public class AuditEvent {
     private Long resourceId;
     @Column(length = 500)
     private String detail;
+    /** Staff role at the time, only when the actor is the authenticated staff member; null otherwise. */
+    @Column(length = 20)
+    private String actorRole;
 
     public AuditEvent(Instant occurredAt, String actorSub, String actorName, AuditAction action, Long patientId,
                       AuditResource resourceType, Long resourceId, String detail) {
@@ -47,5 +50,11 @@ public class AuditEvent {
         this.resourceType = resourceType;
         this.resourceId = resourceId;
         this.detail = detail;
+    }
+
+    public AuditEvent(Instant occurredAt, String actorSub, String actorName, AuditAction action, Long patientId,
+                      AuditResource resourceType, Long resourceId, String detail, String actorRole) {
+        this(occurredAt, actorSub, actorName, action, patientId, resourceType, resourceId, detail);
+        this.actorRole = actorRole;
     }
 }

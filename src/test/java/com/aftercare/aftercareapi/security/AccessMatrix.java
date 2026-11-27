@@ -63,6 +63,7 @@ final class AccessMatrix {
         add(HttpMethod.DELETE, "/api/patients/*/care-team/*", CLINICAL);
         add(HttpMethod.GET, "/api/patients/*/contact-preferences", ALL);
         add(HttpMethod.PUT, "/api/patients/*/contact-preferences", ALL);
+        add(HttpMethod.PUT, "/api/patients/*/contact-consent", ALL);
         add(HttpMethod.GET, "/api/patients/*/notifications", ALL);
         add(HttpMethod.POST, "/api/patients/*/follow-ups", CLINICAL);
         add(HttpMethod.GET, "/api/patients/*/follow-ups", CLINICAL);
@@ -78,6 +79,7 @@ final class AccessMatrix {
         add(HttpMethod.POST, "/api/appointments", ALL);
         add(HttpMethod.GET, "/api/appointments", ALL);
         add(HttpMethod.GET, "/api/appointments/metrics", ALL);
+        add(HttpMethod.GET, "/api/appointments/arrivals", ALL);
         add(HttpMethod.GET, "/api/appointments/*", ALL);
         add(HttpMethod.PUT, "/api/appointments/*", ALL);
         add(HttpMethod.DELETE, "/api/appointments/*", ALL);
@@ -85,6 +87,8 @@ final class AccessMatrix {
         add(HttpMethod.POST, "/api/appointments/*/review", CLINICAL);
         add(HttpMethod.POST, "/api/appointments/*/status", ALL);
         add(HttpMethod.POST, "/api/appointments/*/send-link", ALL);
+        add(HttpMethod.POST, "/api/appointments/*/arrival", ALL);
+        add(HttpMethod.DELETE, "/api/appointments/*/arrival", ALL);
         add(HttpMethod.GET, "/api/patients/*/appointments", ALL);
         add(HttpMethod.GET, "/api/questionnaires", ALL);
         add(HttpMethod.GET, "/api/questionnaires/*", ALL);

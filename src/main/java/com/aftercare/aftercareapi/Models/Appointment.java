@@ -47,6 +47,18 @@ public class Appointment {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private AppointmentStatus status;
+    /** Arrival at reception: a timestamp, never a status. Source and timestamp are both set or both null. */
+    private Instant arrivedAt;
+    @Enumerated(EnumType.STRING)
+    @Column(length = 8)
+    private ArrivalSource arrivalSource;
+    @Column(length = 255)
+    private String arrivedBySub;
+    @Column(length = 255)
+    private String arrivedByName;
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean walkIn = false;
     private Instant reviewedAt;
     @Column(length = 255)
     private String reviewedBy;

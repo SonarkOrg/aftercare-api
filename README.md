@@ -62,6 +62,9 @@ Profile `local` uses Postgres 16 from docker-compose, an HS256 dev token endpoin
    - `http://localhost:4200/q/dev-marie-checkin-code-00000000000000000000` (Marie, daily check-in)
    - `http://localhost:4200/q/dev-jean-checkin-code-000000000000000000000` (Jean, daily check-in)
    - `http://localhost:4200/q/dev-jean-intake-code-0000000000000000000000` (Jean, pre-appointment questionnaire)
+   - `http://localhost:4200/q/dev-jean-today-code-00000000000000000000000` (Jean, questionnaire of his open appointment today at 14:30, still empty)
+
+   Three **open appointments today** feed the arrivals list: Marie Tremblay 10:00 (`READY`, questionnaire done), Jean Gagnon 14:30 (`SCHEDULED`, questionnaire missing) and Sophie Roy 16:00 (`SCHEDULED`, questionnaire missing, consent unanswered). A database seeded by an earlier version needs a reset to show them (drop and recreate `aftercare`, or `docker compose down -v`).
 
    The same `/q/{code}` links also open the message thread (Marie and Jean have an active follow-up link; Sophie's thread is open through her upcoming appointment link).
 6. A second seed block (patient file data) has its own guard (no staff yet), so it also runs on a database seeded by an earlier version:
@@ -89,7 +92,7 @@ Staff endpoints need `Authorization: Bearer <JWT>` (Auth0, or the dev token in p
 | Contact preferences, notifications | `GET/PUT /api/patients/{id}/contact-preferences`, `GET /api/patients/{id}/notifications?page=&size=`, `POST /api/follow-ups/{id}/send-link`, `POST /api/appointments/{id}/send-link` (202) |
 | Follow-ups | `POST/GET /api/patients/{id}/follow-ups`, `POST /api/follow-ups/{id}/access-code`, `POST /api/follow-ups/{id}/close`, `GET /api/patients/{id}/check-ins` |
 | Alerts | `GET /api/alerts?status=`, `GET /api/patients/{id}/alerts`, `POST /api/alerts/{id}/acknowledge`, `POST /api/alerts/{id}/resolve` |
-| Appointments | `POST/GET /api/appointments`, `GET /api/appointments/metrics`, `GET/PUT/DELETE /api/appointments/{id}`, `POST /api/appointments/{id}/access-code`, `/review`, `/status`, `GET /api/patients/{id}/appointments` |
+| Appointments | `POST/GET /api/appointments`, `GET /api/appointments/metrics`, `GET /api/appointments/arrivals?date=` (the day's arrivals list, `APPOINTMENT_READ`), `POST/DELETE /api/appointments/{id}/arrival` (record or undo an arrival, `APPOINTMENT_WRITE`), `PUT /api/patients/{id}/contact-consent` (one-click GRANTED/WITHDRAWN, `PATIENT_WRITE`), `GET/PUT/DELETE /api/appointments/{id}`, `POST /api/appointments/{id}/access-code`, `/review`, `/status`, `GET /api/patients/{id}/appointments` |
 | Forms | `GET /api/questionnaires`, `GET /api/questionnaires/{id}` |
 | Patient file | `PUT /api/patients/{id}`, `GET /api/patients/{id}/medical`, `PUT/DELETE /api/patients/{id}/health-number`, `POST .../health-number/reveal`, `POST/PUT/DELETE /api/patients/{id}/{allergies,medications,procedures,diagnoses}[/{itemId}]`, `GET/POST/PUT/DELETE /api/patients/{id}/emergency-contacts[/{contactId}]`, `GET/POST/DELETE /api/patients/{id}/care-team[/{assignmentId}]` |
 | Notes, timeline, audit | `GET /api/patients/{id}/timeline?category=&page=&size=`, `POST /api/patients/{id}/notes`, `PUT /api/notes/{id}`, `POST /api/notes/{id}/delete`, `GET /api/patients/{id}/audit?page=&size=&actorSub=`, `GET /api/audit?page=&size=&actorSub=&action=&patientId=&from=&to=` (administrators) |
@@ -195,6 +198,8 @@ src/main/resources/db/migration/common/V2__rbac.sql           (portable SQL, sha
                                        V3__missed_checkins_and_job_locks.sql
                                        V4__notifications.sql
                                        V5__retention.sql
+                                       V6__staff_ui_language_and_fr_texts.sql
+                                       V7__arrivals.sql
 ```
 
 `spring.flyway.locations` is `classpath:db/migration/{vendor},classpath:db/migration/common`, so Postgres and H2 (the tests, in PostgreSQL mode) each get their own V1. A version lives either in `common` or in **every** vendor folder, never both.
@@ -228,7 +233,7 @@ DB_URL=jdbc:postgresql://127.0.0.1:55432/a_fly DB_USERNAME=postgres DB_PASSWORD=
   PHI_ENCRYPTION_KEY=$(openssl rand -base64 32) java -jar target/aftercare-api-*.jar --spring.flyway.target=1 --spring.jpa.hibernate.ddl-auto=none
 # 3. normalise and compare: the diff must contain only the flyway_schema_history table
 for d in a_hib a_fly; do pg_dump --schema-only --no-owner -h 127.0.0.1 -p 55432 -U postgres $d | grep -v -E '^--|restrict' | grep -v '^$' | sort > $d.sql; done; diff a_hib.sql a_fly.sql
-# 4. start this release (profile local) on a_fly: V2-V6 apply and `validate` passes
+# 4. start this release (profile local) on a_fly: V2-V7 apply and `validate` passes
 ```
 
 ## Jobs

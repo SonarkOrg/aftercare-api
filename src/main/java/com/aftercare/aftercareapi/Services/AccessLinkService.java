@@ -117,7 +117,7 @@ public class AccessLinkService {
 
     /**
      * Resolves a code to a link whose target is usable now (follow-up active within its grace day, appointment open and
-     * not started). Every unusable case (malformed, unknown, revoked, expired, closed, cancelled) yields the same 404.
+     * still within its business day). Every unusable case (malformed, unknown, revoked, expired, closed, cancelled) yields the same 404.
      */
     @Transactional(readOnly = true)
     public PatientAccessLink usableLink(String code) {
@@ -126,11 +126,24 @@ public class AccessLinkService {
         if (link.getKind() == AccessLinkKind.FOLLOW_UP && link.getFollowUp() != null && link.getAppointment() == null) {
             usable = FollowUpService.linkUsable(link.getFollowUp(), LocalDate.now(clock));
         } else if (link.getKind() == AccessLinkKind.APPOINTMENT && link.getAppointment() != null && link.getFollowUp() == null) {
-            usable = AppointmentService.linkUsable(link.getAppointment(), Instant.now(clock));
+            usable = AppointmentService.linkUsable(link.getAppointment(), Instant.now(clock), clock.getZone());
         } else {
             usable = false;
         }
         if (!usable) {
+            throw notFound();
+        }
+        return link;
+    }
+
+    /**
+     * Like {@link #usableLink} but for the message thread: an appointment link opens the thread only until the start time
+     * (the questionnaire stays usable until midnight). Same 404 for every unusable case.
+     */
+    @Transactional(readOnly = true)
+    public PatientAccessLink usableThreadLink(String code) {
+        PatientAccessLink link = usableLink(code);
+        if (link.getAppointment() != null && !AppointmentService.threadOpenViaLink(link.getAppointment(), Instant.now(clock))) {
             throw notFound();
         }
         return link;

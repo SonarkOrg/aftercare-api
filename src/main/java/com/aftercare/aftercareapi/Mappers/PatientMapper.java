@@ -17,5 +17,6 @@ public interface PatientMapper {
     @Mapping(target = "id", ignore = true)
     @Mapping(target = "healthNumberEnc", ignore = true)
     @Mapping(target = "healthNumberMasked", ignore = true)
+    @Mapping(target = "contactConsent", ignore = true)
     Patient patientDTOToEntity(PatientDTO patientDTO);
 }

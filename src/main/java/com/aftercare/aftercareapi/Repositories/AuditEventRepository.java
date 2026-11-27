@@ -13,5 +13,7 @@ public interface AuditEventRepository extends Repository<AuditEvent, Long> {
 
     AuditEvent save(AuditEvent event);
 
+    <S extends AuditEvent> List<S> saveAll(Iterable<S> events);
+
     Slice<AuditEvent> findByPatientIdOrderByOccurredAtDescIdDesc(Long patientId, Pageable pageable);
 }

@@ -43,6 +43,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -76,14 +77,16 @@ public class AppointmentService {
     private final RuleEvaluator evaluator;
     private final ObjectMapper mapper;
     private final NotificationTriggers triggers;
+    private final AuditService audit;
     private final Clock clock;
 
     public AppointmentService(AppointmentRepository appointmentRepository, AppointmentIntakeRepository intakeRepository,
                               PatientRepository patientRepository, QuestionnaireRegistry registry,
                               AccessLinkService accessLinkService, ActivityService activity, ActorResolver actors,
                               ResponseValidator validator, RuleEvaluator evaluator, ObjectMapper mapper,
-                              NotificationTriggers triggers, Clock clock) {
+                              NotificationTriggers triggers, AuditService audit, Clock clock) {
         this.triggers = triggers;
+        this.audit = audit;
         this.appointmentRepository = appointmentRepository;
         this.intakeRepository = intakeRepository;
         this.patientRepository = patientRepository;
@@ -97,8 +100,25 @@ public class AppointmentService {
         this.clock = clock;
     }
 
-    /** Link usable: SCHEDULED, READY or NEEDS_REVIEW, and now is before scheduledAt. */
-    public static boolean linkUsable(Appointment a, Instant now) {
+    /** Open means SCHEDULED, READY or NEEDS_REVIEW (the statuses an arrival can still be recorded or undone for). */
+    public static boolean isOpen(AppointmentStatus status) {
+        return OPEN_STATUSES.contains(status);
+    }
+
+    /**
+     * Questionnaire link usable: open status and {@code now} is before the start of the day after the business date of
+     * {@code scheduledAt} (a patient who arrives early or late can still answer on the day).
+     */
+    public static boolean linkUsable(Appointment a, Instant now, ZoneId zone) {
+        if (!OPEN_STATUSES.contains(a.getStatus())) {
+            return false;
+        }
+        LocalDate day = a.getScheduledAt().atZone(zone).toLocalDate();
+        return now.isBefore(day.plusDays(1).atStartOfDay(zone).toInstant());
+    }
+
+    /** The message thread opened through an appointment link: open status and before the start time (the old rule). */
+    public static boolean threadOpenViaLink(Appointment a, Instant now) {
         return OPEN_STATUSES.contains(a.getStatus()) && now.isBefore(a.getScheduledAt());
     }
 
@@ -176,6 +196,9 @@ public class AppointmentService {
                 .filter(a -> a.getStatus() != AppointmentStatus.CANCELLED && intakes.containsKey(a.getId())).count();
         int missing = (int) all.stream()
                 .filter(a -> questionnaireMissing(a, intakes.containsKey(a.getId()), now)).count();
+        int arrived = (int) all.stream().filter(a -> a.getArrivedAt() != null
+                && (OPEN_STATUSES.contains(a.getStatus()) || a.getStatus() == AppointmentStatus.COMPLETED)).count();
+        int walkIns = (int) all.stream().filter(Appointment::isWalkIn).count();
         int denominator = total - cancelled;
         Double rate = denominator == 0 ? null : (double) completedQ / denominator;
         return new AppointmentMetricsDTO(f, t, total,
@@ -185,7 +208,7 @@ public class AppointmentService {
                 cancelled,
                 counts.getOrDefault(AppointmentStatus.COMPLETED, 0L).intValue(),
                 counts.getOrDefault(AppointmentStatus.NO_SHOW, 0L).intValue(),
-                completedQ, missing, rate);
+                completedQ, missing, rate, arrived, walkIns);
     }
 
     @Transactional(readOnly = true)
@@ -196,7 +219,7 @@ public class AppointmentService {
         AppointmentDTO dto = toDto(a, intake, accessLinkService.issuedAtForAppointment(id), now);
         // Reception sees that an intake exists and how many flags it has, never the answers or flag texts.
         boolean redacted = !CurrentStaff.has(Permission.CLINICAL_READ);
-        return AppointmentDetailDTO.from(dto, intake == null || redacted ? null : toIntakeDto(intake), redacted);
+        return AppointmentDetailDTO.from(dto, a.getArrivedByName(), intake == null || redacted ? null : toIntakeDto(intake), redacted);
     }
 
     @Transactional(readOnly = true)
@@ -228,6 +251,11 @@ public class AppointmentService {
             throw ApiException.validation("scheduledAt", "must be in the future");
         }
         boolean moved = !scheduled.equals(a.getScheduledAt());
+        if (moved && a.getArrivedAt() != null
+                && !toLocal(scheduled).toLocalDate().equals(toLocal(a.getScheduledAt()).toLocalDate())) {
+            // the arrival belongs to its business day: it must not show the patient « Sur place » on another day
+            throw ApiException.invalidState("Undo the arrival before moving the appointment to another day");
+        }
         if ((typeChanged || specialtyChanged) && !hasIntake) {
             a.setQuestionnaire(pick(req.type(), req.specialty()));
         }
@@ -253,6 +281,10 @@ public class AppointmentService {
         if (a.getStatus() != AppointmentStatus.SCHEDULED || intakeRepository.existsByAppointmentId(id)) {
             throw ApiException.invalidState("Appointment cannot be deleted");
         }
+        if (a.getArrivedAt() != null) {
+            // the patient is at the clinic: deleting would drop them from the arrivals list with no trace but the log
+            throw ApiException.invalidState("Undo the arrival before deleting the appointment");
+        }
         recordStaff(a, ActivityKind.APPOINTMENT_DELETED, Instant.now(clock), actor,
                 Texts.humanize(a.getType()) + " on " + DATE.format(toLocal(a.getScheduledAt())) + " deleted",
                 ActivityTexts.appointmentDeleted(a.getType(), DATE.format(toLocal(a.getScheduledAt()))));
@@ -263,13 +295,15 @@ public class AppointmentService {
     }
 
     @Transactional
-    public AppointmentWithCodeDTO regenerateCode(Long id, String actor) {
+    public AppointmentWithCodeDTO regenerateCode(Long id, Actor actor) {
         Appointment a = appointmentRepository.findByIdForUpdate(id).orElseThrow(() -> ApiException.notFound("Appointment not found"));
         Instant now = Instant.now(clock);
-        if (a.getStatus() != AppointmentStatus.SCHEDULED || !now.isBefore(a.getScheduledAt())) {
+        if (a.getStatus() != AppointmentStatus.SCHEDULED || !linkUsable(a, now, clock.getZone())) {
             throw ApiException.invalidState("Access link cannot be regenerated");
         }
-        String code = accessLinkService.issueForAppointment(a, actor);
+        String code = accessLinkService.issueForAppointment(a, actor.sub());
+        audit.recordChange(actor, AuditAction.ACCESS_LINK_ISSUED, a.getPatient().getId(), AuditResource.APPOINTMENT, a.getId(),
+                "source=regenerate");
         log.info("Regenerated access link for appointment {}", id);
         return new AppointmentWithCodeDTO(single(a, now), code);
     }
@@ -452,7 +486,8 @@ public class AppointmentService {
                 questionnaireMissing(a, intake != null, now),
                 intake == null ? null : intake.getSubmittedAt(),
                 intake == null ? 0 : intake.getFlags().size(),
-                issuedAt, a.getReviewedAt(), a.getReviewedBy(), a.getCreatedAt(), a.getCreatedBy(), a.getUpdatedAt());
+                issuedAt, a.getReviewedAt(), a.getReviewedBy(), a.getCreatedAt(), a.getCreatedBy(), a.getUpdatedAt(),
+                a.getArrivedAt(), a.getArrivalSource(), a.isWalkIn());
     }
 
     private IntakeDTO toIntakeDto(AppointmentIntake i) {

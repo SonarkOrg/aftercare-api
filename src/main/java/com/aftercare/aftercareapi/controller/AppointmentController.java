@@ -12,6 +12,9 @@ import com.aftercare.aftercareapi.Models.Dto.NotificationDTO;
 import com.aftercare.aftercareapi.Models.Dto.SendLinkRequest;
 import com.aftercare.aftercareapi.Services.ActorResolver;
 import com.aftercare.aftercareapi.Services.AppointmentService;
+import com.aftercare.aftercareapi.Services.AuditService;
+import com.aftercare.aftercareapi.Enums.AuditAction;
+import com.aftercare.aftercareapi.Enums.AuditResource;
 import com.aftercare.aftercareapi.Services.notifications.NotificationService;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -37,9 +40,11 @@ public class AppointmentController {
     private final AppointmentService appointmentService;
     private final NotificationService notifications;
     private final ActorResolver actors;
+    private final AuditService audit;
 
     public AppointmentController(AppointmentService appointmentService, NotificationService notifications,
-                                 ActorResolver actors) {
+                                 ActorResolver actors, AuditService audit) {
+        this.audit = audit;
         this.appointmentService = appointmentService;
         this.notifications = notifications;
         this.actors = actors;
@@ -55,8 +60,11 @@ public class AppointmentController {
     public List<AppointmentDTO> list(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-            @RequestParam(name = "status", required = false) List<AppointmentStatus> status) {
-        return appointmentService.list(from, to, status);
+            @RequestParam(name = "status", required = false) List<AppointmentStatus> status,
+            @AuthenticationPrincipal Jwt jwt) {
+        List<AppointmentDTO> out = appointmentService.list(from, to, status);
+        auditList(out, jwt);
+        return out;
     }
 
     @GetMapping("/api/appointments/metrics")
@@ -67,8 +75,11 @@ public class AppointmentController {
     }
 
     @GetMapping("/api/appointments/{id:\\d+}")
-    public AppointmentDetailDTO detail(@PathVariable Long id) {
-        return appointmentService.detail(id);
+    public AppointmentDetailDTO detail(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        AppointmentDetailDTO out = appointmentService.detail(id);
+        audit.recordAccess(actors.from(jwt), AuditAction.APPOINTMENT_VIEWED, out.patientId(), AuditResource.APPOINTMENT, out.id(),
+                out.intakeRedacted() ? "intake=redacted" : "intake");
+        return out;
     }
 
     @PutMapping("/api/appointments/{id:\\d+}")
@@ -85,7 +96,7 @@ public class AppointmentController {
 
     @PostMapping("/api/appointments/{id:\\d+}/access-code")
     public AppointmentWithCodeDTO regenerate(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
-        return appointmentService.regenerateCode(id, jwt.getSubject());
+        return appointmentService.regenerateCode(id, actors.from(jwt));
     }
 
     @PostMapping("/api/appointments/{id:\\d+}/send-link")
@@ -107,7 +118,15 @@ public class AppointmentController {
     }
 
     @GetMapping("/api/patients/{patientId:\\d+}/appointments")
-    public List<AppointmentDTO> forPatient(@PathVariable Long patientId) {
-        return appointmentService.listForPatient(patientId);
+    public List<AppointmentDTO> forPatient(@PathVariable Long patientId, @AuthenticationPrincipal Jwt jwt) {
+        List<AppointmentDTO> out = appointmentService.listForPatient(patientId);
+        // the patient is known even when the list is empty, so the view is logged for this patient
+        audit.recordListView(actors.from(jwt), List.of(patientId), "list=schedule");
+        return out;
+    }
+
+    /** After the read returned, never inside its transaction; once per patient per actor per business day. */
+    private void auditList(List<AppointmentDTO> out, Jwt jwt) {
+        audit.recordListView(actors.from(jwt), out.stream().map(AppointmentDTO::patientId).distinct().toList(), "list=schedule");
     }
 }

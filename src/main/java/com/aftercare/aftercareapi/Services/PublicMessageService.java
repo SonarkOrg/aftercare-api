@@ -55,7 +55,7 @@ public class PublicMessageService {
 
     @Transactional
     public PublicThreadDTO thread(String code, Long before, int limit) {
-        PatientAccessLink link = accessLinks.usableLink(code);
+        PatientAccessLink link = accessLinks.usableThreadLink(code);
         MessageService.checkWindow(before, limit);
         Long patientId = patientId(link);
         MessageService.Window w = staffMessages.window(patientId, before, limit);
@@ -65,7 +65,7 @@ public class PublicMessageService {
 
     @Transactional
     public PublicMessageDTO send(String code, MessageSendRequest req) {
-        PatientAccessLink link = accessLinks.usableLink(code);
+        PatientAccessLink link = accessLinks.usableThreadLink(code);
         Long patientId = patientId(link);
         Fields f = new Fields();
         String body = f.body("body", req.body(), 1, MessageService.MAX_BODY);
@@ -93,7 +93,7 @@ public class PublicMessageService {
 
     @Transactional
     public void markRead(String code, MarkReadRequest req) {
-        PatientAccessLink link = accessLinks.usableLink(code);
+        PatientAccessLink link = accessLinks.usableThreadLink(code);
         long upTo = MessageService.upToId(req);
         messages.markReadByPatient(patientId(link), upTo, Instant.now(clock));
     }

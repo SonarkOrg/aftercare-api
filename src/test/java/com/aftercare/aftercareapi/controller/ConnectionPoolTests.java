@@ -2,6 +2,7 @@ package com.aftercare.aftercareapi.controller;
 
 import com.aftercare.aftercareapi.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
@@ -47,6 +48,21 @@ class ConnectionPoolTests extends IntegrationTest {
         assertEquals(1, auditCount(p, "MESSAGES_VIEWED"));
         assertEquals("reason: Billing check", jdbc.queryForObject(
                 "select detail from audit_events where patient_id = ? and action = 'HEALTH_NUMBER_REVEALED'", String.class, p));
+    }
+
+    @Autowired
+    com.aftercare.aftercareapi.Services.AuditService audit;
+
+    @Test
+    void listViewAuditWorksWithAPoolOfOne() throws Exception {
+        long p1 = newPatient();
+        long p2 = newPatient();
+        var actor = new com.aftercare.aftercareapi.Services.Actor("test|pool-list-" + uniqueSuffix(), "Pool Tester");
+        audit.recordListView(actor, java.util.List.of(p1, p2), "list=arrivals");
+        audit.recordListView(actor, java.util.List.of(p1, p2), "list=arrivals");
+        assertEquals(2, jdbc.queryForObject("select count(*) from audit_events where actor_sub = ? and action = 'APPOINTMENT_LIST_VIEWED'", Long.class, actor.sub()));
+        // the single connection is still usable afterwards
+        assertEquals(200, call(get("/api/patients/" + p1 + "/medical")).getResponse().getStatus());
     }
 
     @Test

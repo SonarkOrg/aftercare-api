@@ -44,6 +44,14 @@ public final class ActivityTexts {
         return type(type) + " du " + date + "\u00a0: " + status(old) + " → " + status(now);
     }
 
+    public static String appointmentArrived() {
+        return "Arrivée à l'accueil";
+    }
+
+    public static String appointmentArrivalUndone() {
+        return "Arrivée annulée";
+    }
+
     public static String intakeSubmitted(int flags) {
         return "Questionnaire préalable reçu (" + flags + (flags <= 1 ? " signalement)" : " signalements)");
     }

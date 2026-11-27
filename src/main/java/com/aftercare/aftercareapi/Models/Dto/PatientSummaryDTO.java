@@ -13,10 +13,11 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public record PatientSummaryDTO(Long id, String firstName, String lastName, String email, String phone, String gender,
-                                Address address, FollowUpDTO activeFollowUp, Integer unresolvedAlertCount) {
+                                Address address, FollowUpDTO activeFollowUp, Integer unresolvedAlertCount,
+                                ContactConsent contactConsent) {
 
     public static PatientSummaryDTO from(PatientDTO p, FollowUpDTO activeFollowUp, Integer unresolvedAlertCount) {
         return new PatientSummaryDTO(p.getId(), p.getFirstName(), p.getLastName(), p.getEmail(), p.getPhone(),
-                p.getGender(), p.getAddress(), activeFollowUp, unresolvedAlertCount);
+                p.getGender(), p.getAddress(), activeFollowUp, unresolvedAlertCount, p.getContactConsent());
     }
 }

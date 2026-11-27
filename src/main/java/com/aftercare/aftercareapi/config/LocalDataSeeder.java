@@ -51,6 +51,8 @@ public class LocalDataSeeder implements ApplicationRunner {
     public static final String MARIE_CODE = "dev-marie-checkin-code-00000000000000000000";
     public static final String JEAN_CODE = "dev-jean-checkin-code-000000000000000000000";
     public static final String JEAN_INTAKE_CODE = "dev-jean-intake-code-0000000000000000000000";
+    /** Questionnaire link of Jean's open appointment today (phase 1A arrivals and phase 1C pre-visit scripts). */
+    public static final String JEAN_TODAY_CODE = "dev-jean-today-code-00000000000000000000000";
 
     private final PatientRepository patients;
     private final FollowUpRepository followUps;
@@ -168,6 +170,11 @@ public class LocalDataSeeder implements ApplicationRunner {
                 benignConsult("Douleur au genou", false), null);
         appt(jean, AppointmentType.GENERAL_CONSULT, Specialty.ORTHOPEDIC_SURGERY, t, 11, 0, AppointmentStatus.CANCELLED, null, null);
         appt(marie, AppointmentType.POST_OP_FOLLOWUP, Specialty.VISCERAL_SURGERY, t, 13, 0, AppointmentStatus.NO_SHOW, null, null);
+        // Open appointments today (arrivals list): GO, CHECK (questionnaire missing), CHECK (+ consent unanswered for Sophie).
+        appt(marie, AppointmentType.PRE_OP_CONSULT, Specialty.VISCERAL_SURGERY, t, 10, 0, AppointmentStatus.READY,
+                benignConsult("Consultation de contrôle", false), null);
+        appt(jean, AppointmentType.GENERAL_CONSULT, Specialty.ORTHOPEDIC_SURGERY, t, 14, 30, AppointmentStatus.SCHEDULED, null, JEAN_TODAY_CODE);
+        appt(sophie, AppointmentType.PRE_OP_CONSULT, Specialty.ORTHOPEDIC_SURGERY, t, 16, 0, AppointmentStatus.SCHEDULED, null, null);
         appt(jean, AppointmentType.POST_OP_FOLLOWUP, Specialty.ORTHOPEDIC_SURGERY, t.plusDays(1), 15, 0, AppointmentStatus.SCHEDULED, null, JEAN_INTAKE_CODE);
         Map<String, Object> surgery = new LinkedHashMap<>();
         surgery.put("WILL_ATTEND", true); surgery.put("TAKES_ANTICOAGULANT", false); surgery.put("RECENT_ILLNESS", false);
@@ -179,8 +186,8 @@ public class LocalDataSeeder implements ApplicationRunner {
         appt(marie, AppointmentType.PRE_OP_CONSULT, Specialty.VISCERAL_SURGERY, t.plusDays(1), 10, 30, AppointmentStatus.NEEDS_REVIEW, flagged, null);
         appt(sophie, AppointmentType.SURGERY, Specialty.ORTHOPEDIC_SURGERY, t.plusDays(5), 8, 0, AppointmentStatus.SCHEDULED, null, null);
 
-        log.info("Seeded local data. Patient links: {}/q/{}  {}/q/{}  {}/q/{}", frontendBaseUrl, MARIE_CODE,
-                frontendBaseUrl, JEAN_CODE, frontendBaseUrl, JEAN_INTAKE_CODE);
+        log.info("Seeded local data. Patient links: {}/q/{}  {}/q/{}  {}/q/{}  {}/q/{}", frontendBaseUrl, MARIE_CODE,
+                frontendBaseUrl, JEAN_CODE, frontendBaseUrl, JEAN_INTAKE_CODE, frontendBaseUrl, JEAN_TODAY_CODE);
     }
 
     // ---- patient file data (staff, medical info, notes, documents, messages, clinic settings)

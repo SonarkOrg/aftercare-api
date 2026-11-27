@@ -14,5 +14,6 @@ import java.util.List;
 
 public record AppointmentMetricsDTO(LocalDate from, LocalDate to, int total, int scheduled, int ready, int needsReview,
                                     int cancelled, int completed, int noShow, int questionnairesCompleted,
-                                    int questionnaireMissing, Double completionRate) {
+                                    int questionnaireMissing, Double completionRate,
+                                    int arrived, int walkIns) {
 }

@@ -265,7 +265,11 @@ public class NotificationDispatcher {
             }
         } else if (row.getAppointmentId() != null) {
             Appointment a = appointments.findById(row.getAppointmentId()).orElse(null);
-            if (a == null || !AppointmentService.linkUsable(a, now)) {
+            if (a == null || !AppointmentService.linkUsable(a, now, clock.getZone())) {
+                return true;
+            }
+            // a retried or delayed reminder never arrives after the visit started (manual sends are not affected)
+            if (row.getTemplate() == NotificationTemplate.APPOINTMENT_REMINDER && !now.isBefore(a.getScheduledAt())) {
                 return true;
             }
         } else {

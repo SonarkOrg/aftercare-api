@@ -48,6 +48,24 @@ class AppointmentControllerTests extends IntegrationTest {
     }
 
     @Test
+    void appointmentJsonCarriesTheArrivalMembers() throws Exception {
+        JsonNode created = newAppointment(newPatient(), "GENERAL_CONSULT", "ORTHOPEDIC_SURGERY", "2027-06-02T09:00:00");
+        JsonNode dto = created.get("appointment");
+        for (JsonNode n : new JsonNode[]{dto, json(call(get("/api/appointments/" + id(created)))),
+                json(call(get("/api/appointments?from=2027-06-02&to=2027-06-02"))).get(0)}) {
+            assertTrue(n.has("arrivedAt") && n.get("arrivedAt").isNull(), n.toString());
+            assertTrue(n.has("arrivalSource") && n.get("arrivalSource").isNull());
+            assertTrue(n.has("walkIn") && !n.get("walkIn").asBoolean());
+        }
+        jdbc.update("update appointments set arrived_at = ?, arrival_source = 'LINK', walk_in = true where id = ?",
+                java.sql.Timestamp.from(Instant.parse("2027-06-02T13:05:00Z")), id(created));
+        JsonNode detail = json(call(get("/api/appointments/" + id(created))));
+        assertEquals("2027-06-02T13:05:00Z", detail.get("arrivedAt").asText());
+        assertEquals("LINK", detail.get("arrivalSource").asText());
+        assertTrue(detail.get("walkIn").asBoolean());
+    }
+
+    @Test
     void metricsRangeCappedAt366Days() throws Exception {
         assertEquals(200, call(get("/api/appointments/metrics?from=2027-01-01&to=2028-01-01")).getResponse().getStatus());
         MvcResult r = call(get("/api/appointments/metrics?from=2027-01-01&to=2028-01-02"));
@@ -172,8 +190,16 @@ class AppointmentControllerTests extends IntegrationTest {
         intake(c, true, true);
         setStatus(id(d), "CANCELLED");
         setStatus(id(e), "COMPLETED");
+        // arrived counts open or completed appointments with an arrival; a cancelled one keeps its columns as history only
+        for (JsonNode x : new JsonNode[]{a, d, e}) {
+            jdbc.update("update appointments set arrived_at = ?, arrival_source = 'DESK' where id = ?",
+                    java.sql.Timestamp.from(Instant.parse("2027-03-01T13:00:00Z")), id(x));
+        }
+        jdbc.update("update appointments set walk_in = true where id = ?", id(c));
         clock.set(Instant.parse("2027-03-01T10:00:00Z"));
         JsonNode m = json(call(get("/api/appointments/metrics?from=" + day + "&to=" + day)));
+        assertEquals(2, m.get("arrived").asInt());
+        assertEquals(1, m.get("walkIns").asInt());
         assertEquals(5, m.get("total").asInt());
         assertEquals(1, m.get("scheduled").asInt());
         assertEquals(1, m.get("ready").asInt());

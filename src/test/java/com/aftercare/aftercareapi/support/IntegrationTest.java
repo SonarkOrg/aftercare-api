@@ -264,6 +264,27 @@ public abstract class IntegrationTest {
         return json(r);
     }
 
+    /** A short unique string for names and other test data (letters and digits only). */
+    protected static String uniqueSuffix() {
+        return UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+    }
+
+    /**
+     * Creates an appointment TODAY (business day of the frozen test clock, America/Toronto) at {@code time} (creation needs a future time, so
+     * it is made for tomorrow through the real endpoint), then moves it to today and forces {@code status} with plain JDBC.
+     * Returns the appointment id.
+     */
+    protected long newTodayAppointment(com.aftercare.aftercareapi.Models.Patient patient, java.time.LocalTime time,
+                                       com.aftercare.aftercareapi.Enums.AppointmentStatus status) throws Exception {
+        java.time.LocalDate today = java.time.LocalDate.now(clock);
+        // creation requires a future time, so create tomorrow and move the row to today with JDBC
+        String tomorrow = today.plusDays(1).atTime(time).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
+        long id = newAppointment(patient.getId(), "GENERAL_CONSULT", "ORTHOPEDIC_SURGERY", tomorrow).get("appointment").get("id").asLong();
+        jdbc.update("update appointments set status = ?, scheduled_at = ? where id = ?", status.name(),
+                java.sql.Timestamp.from(today.atTime(time).atZone(clock.getZone()).toInstant()), id);
+        return id;
+    }
+
     protected JsonNode newAppointment(long patientId, String type, String specialty, String scheduledAt) throws Exception {
         String body = "{\"patientId\":%d,\"type\":\"%s\",\"specialty\":\"%s\",\"scheduledAt\":\"%s\",\"durationMinutes\":30}"
                 .formatted(patientId, type, specialty, scheduledAt);

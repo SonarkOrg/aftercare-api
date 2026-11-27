@@ -61,6 +61,7 @@ public final class AccessPolicy {
         r.add(new Rule(DELETE, "/api/patients/*/care-team/*", CLINICAL_WRITE));
         r.add(new Rule(GET, "/api/patients/*/contact-preferences", PATIENT_READ));
         r.add(new Rule(PUT, "/api/patients/*/contact-preferences", PATIENT_WRITE));
+        r.add(new Rule(PUT, "/api/patients/*/contact-consent", PATIENT_WRITE));
         r.add(new Rule(GET, "/api/patients/*/notifications", PATIENT_READ));
 
         r.add(new Rule(POST, "/api/patients/*/follow-ups", CLINICAL_WRITE));
@@ -79,6 +80,7 @@ public final class AccessPolicy {
         r.add(new Rule(POST, "/api/appointments", APPOINTMENT_WRITE));
         r.add(new Rule(GET, "/api/appointments", APPOINTMENT_READ));
         r.add(new Rule(GET, "/api/appointments/metrics", APPOINTMENT_READ));
+        r.add(new Rule(GET, "/api/appointments/arrivals", APPOINTMENT_READ));
         r.add(new Rule(GET, "/api/appointments/*", APPOINTMENT_READ));
         r.add(new Rule(PUT, "/api/appointments/*", APPOINTMENT_WRITE));
         r.add(new Rule(DELETE, "/api/appointments/*", APPOINTMENT_WRITE));
@@ -86,6 +88,8 @@ public final class AccessPolicy {
         r.add(new Rule(POST, "/api/appointments/*/review", CLINICAL_WRITE));
         r.add(new Rule(POST, "/api/appointments/*/status", APPOINTMENT_WRITE));
         r.add(new Rule(POST, "/api/appointments/*/send-link", APPOINTMENT_WRITE));
+        r.add(new Rule(POST, "/api/appointments/*/arrival", APPOINTMENT_WRITE));
+        r.add(new Rule(DELETE, "/api/appointments/*/arrival", APPOINTMENT_WRITE));
         r.add(new Rule(GET, "/api/patients/*/appointments", APPOINTMENT_READ));
 
         r.add(new Rule(GET, "/api/questionnaires", FORMS_READ));

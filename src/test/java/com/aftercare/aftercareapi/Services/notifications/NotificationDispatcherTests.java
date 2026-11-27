@@ -219,6 +219,31 @@ class NotificationDispatcherTests extends IntegrationTest {
     }
 
     @Test
+    void anAppointmentReminderClaimedAtOrAfterTheStartTimeIsNotApplicable() throws Exception {
+        settings(true, true);
+        long p = newPatient();
+        consent(p, "GRANTED", "EMAIL", "EN");
+        long appt = newAppointment(p, "GENERAL_CONSULT", "ORTHOPEDIC_SURGERY", "2026-10-16T14:00:00").get("appointment").get("id").asLong();
+        jdbc.update("delete from notification_outbox");
+        Instant start = LocalDateTime.of(2026, 10, 16, 14, 0).atZone(TORONTO).toInstant();
+        long before = insertOutbox(p, "APPOINTMENT_REMINDER", "PENDING", true, start.minus(Duration.ofHours(30)), null, appt, "appt-rem:" + appt + ":a");
+        // 12:00 the same day: the reminder is still useful
+        clock.set(start.minus(Duration.ofHours(2)));
+        dispatcher.runOnce();
+        assertEquals("SENT", row(before).get("status"));
+        long atStart = insertOutbox(p, "APPOINTMENT_REMINDER", "PENDING", true, start.minus(Duration.ofHours(30)), null, appt, "appt-rem:" + appt + ":b");
+        long manual = insertOutbox(p, "APPOINTMENT_LINK", "PENDING", false, start.minus(Duration.ofHours(30)), null, appt, null);
+        // at the start time a retried or delayed reminder is no longer applicable ...
+        clock.set(start);
+        dispatcher.runOnce();
+        Map<String, Object> r = row(atStart);
+        assertEquals("SKIPPED", r.get("status"));
+        assertEquals("NOT_APPLICABLE", r.get("last_error"));
+        // ... while the questionnaire link itself (a manual or link message) still works on the same business day
+        assertEquals("SENT", row(manual).get("status"));
+    }
+
+    @Test
     void aStaleReminderFromAnotherDayIsSkipped() throws Exception {
         Case c = ready("EMAIL");
         jdbc.update("delete from notification_outbox");

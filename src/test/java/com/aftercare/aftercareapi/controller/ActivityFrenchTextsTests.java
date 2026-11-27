@@ -69,6 +69,13 @@ class ActivityFrenchTextsTests extends IntegrationTest {
         ok(204, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/appointments/" + gone));
         ok(200, post("/api/follow-ups/" + fu + "/close"));
 
+        // arrival at reception and its undo (an appointment of the business day: made for tomorrow, then moved to today)
+        long today = newAppointment(p, "GENERAL_CONSULT", "VISCERAL_SURGERY", "2026-10-15T09:00:00").get("appointment").get("id").asLong();
+        jdbc.update("update appointments set scheduled_at = ? where id = ?",
+                java.sql.Timestamp.from(java.time.Instant.parse("2026-10-14T18:00:00Z")), today);
+        ok(200, post("/api/appointments/" + today + "/arrival"));
+        ok(200, org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete("/api/appointments/" + today + "/arrival"));
+
         JsonNode items = json(call(get("/api/patients/" + p + "/timeline").param("size", "100"))).get("items");
         Map<ActivityKind, JsonNode> byKind = new HashMap<>();
         for (JsonNode i : items) {
@@ -93,6 +100,8 @@ class ActivityFrenchTextsTests extends IntegrationTest {
         assertEquals("Bonjour", byKind.get(ActivityKind.MESSAGE_FROM_PATIENT).get("summaryFr").asText());
         assertEquals("Chirurgie du 2026-10-21\u00a0: Prêt → Annulé".replace("Prêt", "À examiner"),
                 byKind.get(ActivityKind.APPOINTMENT_STATUS_CHANGED).get("summaryFr").asText());
+        assertEquals("Arrivée à l'accueil", byKind.get(ActivityKind.APPOINTMENT_ARRIVED).get("summaryFr").asText());
+        assertEquals("Arrivée annulée", byKind.get(ActivityKind.APPOINTMENT_ARRIVAL_UNDONE).get("summaryFr").asText());
         assertEquals("Chirurgie déplacée au 2026-10-21 10:30", byKind.get(ActivityKind.APPOINTMENT_RESCHEDULED).get("summaryFr").asText());
         assertEquals("Consultation générale du 2026-10-22 supprimée", byKind.get(ActivityKind.APPOINTMENT_DELETED).get("summaryFr").asText());
         assertTrue(byKind.get(ActivityKind.APPOINTMENT_INTAKE_SUBMITTED).get("summaryFr").asText().startsWith("Questionnaire préalable reçu ("));

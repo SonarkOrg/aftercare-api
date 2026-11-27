@@ -3,6 +3,7 @@ package com.aftercare.aftercareapi.Repositories;
 import com.aftercare.aftercareapi.Enums.*;
 import com.aftercare.aftercareapi.Models.*;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -15,8 +16,11 @@ import java.util.*;
 public interface AppointmentRepository extends JpaRepository<Appointment, Long> {
     boolean existsByPatientId(Long patientId);
 
+    /** Patient and questionnaire are fetched in the same statement so a day list never issues one query per row. */
+    @EntityGraph(attributePaths = {"patient", "questionnaire"})
     List<Appointment> findByScheduledAtGreaterThanEqualAndScheduledAtLessThan(Instant from, Instant to);
 
+    @EntityGraph(attributePaths = {"patient", "questionnaire"})
     List<Appointment> findByPatientId(Long patientId);
 
     /** (id, patientId, scheduledAt, createdAt) of appointments in the given statuses scheduled in (from, to]; projection only. */

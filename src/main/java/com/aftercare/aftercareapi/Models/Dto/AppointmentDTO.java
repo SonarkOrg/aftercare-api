@@ -19,5 +19,6 @@ public record AppointmentDTO(Long id, Long patientId, String patientFirstName, S
                              int durationMinutes, String location, String clinician, AppointmentStatus status,
                              boolean questionnaireMissing, Instant intakeSubmittedAt, int flagCount,
                              Instant accessLinkIssuedAt, Instant reviewedAt, String reviewedBy,
-                             Instant createdAt, String createdBy, Instant updatedAt) {
+                             Instant createdAt, String createdBy, Instant updatedAt,
+                             Instant arrivedAt, ArrivalSource arrivalSource, boolean walkIn) {
 }

@@ -35,7 +35,7 @@ import java.util.Map;
 @Service
 public class PatientService {
 
-    private static final Actor CONTACT_CHANGE_ACTOR = new Actor("system:contact-change", null);
+    private static final Actor CONTACT_CHANGE_ACTOR = new Actor(com.aftercare.aftercareapi.Services.notifications.ContactPreferencesService.CONTACT_CHANGE_SUB, null);
     private static final Logger log = LoggerFactory.getLogger(PatientService.class);
 
     private final PatientRepository patientRepository;

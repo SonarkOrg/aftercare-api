@@ -173,7 +173,7 @@ public class MessageService {
             Instant end = null;
             if (l.getFollowUp() != null && FollowUpService.linkUsable(l.getFollowUp(), today)) {
                 end = l.getFollowUp().getEndDate().plusDays(2).atStartOfDay(clock.getZone()).toInstant();
-            } else if (l.getAppointment() != null && AppointmentService.linkUsable(l.getAppointment(), now)) {
+            } else if (l.getAppointment() != null && AppointmentService.threadOpenViaLink(l.getAppointment(), now)) {
                 end = l.getAppointment().getScheduledAt();
             }
             if (end != null && (until == null || end.isAfter(until))) {

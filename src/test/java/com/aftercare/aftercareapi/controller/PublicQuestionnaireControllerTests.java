@@ -224,7 +224,11 @@ class PublicQuestionnaireControllerTests extends IntegrationTest {
     void unusableAppointmentLinksGive404() throws Exception {
         JsonNode a = newAppointment(newPatient(), "GENERAL_CONSULT", "VISCERAL_SURGERY", "2026-10-16T08:00:00");
         String code = a.get("accessCode").asText();
-        clock.set(Instant.parse("2026-10-16T12:00:00Z")); // exactly scheduledAt
+        clock.set(Instant.parse("2026-10-16T12:00:00Z")); // exactly scheduledAt: the questionnaire link now lives until midnight (1A, D16)
+        assertEquals(200, pubGet(code).getResponse().getStatus());
+        clock.set(Instant.parse("2026-10-17T03:59:59Z")); // 23:59:59 Toronto on the same business day
+        assertEquals(200, pubGet(code).getResponse().getStatus());
+        clock.set(Instant.parse("2026-10-17T04:00:00Z")); // 00:00 the next day
         assertEquals(404, pubGet(code).getResponse().getStatus());
         assertEquals(404, pubPost(code, intakeBody(CONSULT_URL, false, false, false)).getResponse().getStatus());
         clock.reset();

@@ -24,9 +24,9 @@ class MigrationTests extends IntegrationTest {
     Flyway flyway;
 
     @Test
-    void v1ToV6AreAppliedSuccessfully() {
+    void v1ToV7AreAppliedSuccessfully() {
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
         for (MigrationInfo m : applied) {
             assertTrue(m.getState().isApplied() && !m.getState().isFailed(), m.getVersion() + " " + m.getState());
         }
@@ -94,6 +94,40 @@ class MigrationTests extends IntegrationTest {
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'PATIENT_UPDATED', 'NOPE')",
                 Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"))));
+    }
+
+    @Test
+    void v7ArrivalColumnsAndChecksHold() {
+        java.sql.Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        for (String action : List.of("APPOINTMENT_VIEWED", "APPOINTMENT_LIST_VIEWED", "APPOINTMENT_ARRIVED",
+                "APPOINTMENT_ARRIVAL_UNDONE", "ACCESS_LINK_ISSUED")) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type, actor_role) values (?, 'm', ?, 'APPOINTMENT', 'RECEPTION')",
+                    now, action);
+        }
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'APPOINTMENT_ARRIVED', 'NOPE')", now));
+        // the old values survive the re-created constraints
+        jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'RETENTION_PURGE', 'RETENTION')", now);
+        jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'PATIENT_UPDATED', 'PATIENT')", now);
+        for (String kind : List.of("APPOINTMENT_ARRIVED", "APPOINTMENT_ARRIVAL_UNDONE", "NOTE_ADDED")) {
+            assertEquals(1, jdbc.queryForObject("select count(*) from information_schema.check_constraints where constraint_name = 'patient_activity_kind_check' and check_clause like ?",
+                    Integer.class, "%" + kind + "%"), kind);
+        }
+    }
+
+    @Test
+    void v7ArrivalShapeAndSourceChecks() throws Exception {
+        long p = newPatient();
+        long a = newAppointment(p, "GENERAL_CONSULT", "ORTHOPEDIC_SURGERY", "2026-10-20T10:00:00").get("appointment").get("id").asLong();
+        // the default is "not arrived" and not a walk-in
+        assertEquals(Boolean.FALSE, jdbc.queryForObject("select walk_in from appointments where id = ?", Boolean.class, a));
+        // a timestamp without a source, and a source without a timestamp, are both rejected
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update appointments set arrived_at = ? where id = ?",
+                Timestamp.from(Instant.parse("2026-10-14T16:00:00Z")), a));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update appointments set arrival_source = 'DESK' where id = ?", a));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "update appointments set arrived_at = ?, arrival_source = 'FAX' where id = ?", Timestamp.from(Instant.parse("2026-10-14T16:00:00Z")), a));
+        jdbc.update("update appointments set arrived_at = ?, arrival_source = 'DESK' where id = ?", Timestamp.from(Instant.parse("2026-10-14T16:00:00Z")), a);
     }
 
     @Test

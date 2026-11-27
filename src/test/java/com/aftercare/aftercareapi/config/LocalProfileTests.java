@@ -43,6 +43,7 @@ class LocalProfileTests {
     @Autowired AppointmentRepository appointments;
     @Autowired AlertRepository alerts;
     @Autowired LocalDataSeeder seeder;
+    @Autowired java.time.Clock clock;
 
     private String token() throws Exception {
         String body = mockMvc.perform(get("/dev/token")).andExpect(status().isOk())
@@ -74,11 +75,34 @@ class LocalProfileTests {
     @Test
     void seedContents() {
         assertEquals(2, followUps.findByStatus(FollowUpStatus.ACTIVE).size());
-        assertEquals(7, appointments.count());
+        assertEquals(10, appointments.count());
         Set<AppointmentStatus> statuses = appointments.findAll().stream().map(a -> a.getStatus()).collect(Collectors.toSet());
         assertEquals(EnumSet.allOf(AppointmentStatus.class), statuses);
         assertEquals(4, alerts.count());
         assertEquals(1, alerts.findByStatusIn(EnumSet.of(AlertStatus.ACKNOWLEDGED)).size());
+    }
+
+    @Test
+    void threeOpenAppointmentsTodayAreSeededForTheArrivalsList() throws Exception {
+        java.time.LocalDate today = java.time.LocalDate.now(clock);
+        var open = appointments.findAll().stream()
+                .filter(a -> a.getScheduledAt().atZone(clock.getZone()).toLocalDate().equals(today))
+                .filter(a -> a.getStatus() == AppointmentStatus.READY || a.getStatus() == AppointmentStatus.SCHEDULED)
+                .sorted(java.util.Comparator.comparing(a -> a.getScheduledAt()))
+                .toList();
+        assertEquals(3, open.size());
+        assertEquals(List.of(patients.findByEmail("marie.tremblay@example.com").orElseThrow().getId(),
+                        patients.findByEmail("jean.gagnon@example.com").orElseThrow().getId(),
+                        patients.findByEmail("sophie.roy@example.com").orElseThrow().getId()),
+                open.stream().map(a -> a.getPatient().getId()).toList());
+        assertEquals(List.of(AppointmentStatus.READY, AppointmentStatus.SCHEDULED, AppointmentStatus.SCHEDULED),
+                open.stream().map(a -> a.getStatus()).toList());
+        assertEquals(List.of(10, 14, 16), open.stream().map(a -> a.getScheduledAt().atZone(clock.getZone()).getHour()).toList());
+        assertEquals(43, LocalDataSeeder.JEAN_TODAY_CODE.length());
+        // Jean's fixed link opens his questionnaire (still empty)
+        mockMvc.perform(get("/api/public/q/" + LocalDataSeeder.JEAN_TODAY_CODE))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.kind").value("APPOINTMENT_INTAKE"))
+                .andExpect(jsonPath("$.submitted").value(false));
     }
 
     @Test

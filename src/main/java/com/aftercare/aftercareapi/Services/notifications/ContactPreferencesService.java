@@ -27,6 +27,9 @@ import java.util.Objects;
 @Service
 public class ContactPreferencesService {
 
+    /** Subject that {@code PatientService} stamps when a contact change resets the consent to UNKNOWN. */
+    public static final String CONTACT_CHANGE_SUB = "system:contact-change";
+
     private final PatientRepository patients;
     private final ClinicSettingsService settings;
     private final AuditService audit;
@@ -71,6 +74,40 @@ public class ContactPreferencesService {
                     String.join(",", changed));
         }
         return toDto(p, settings.current());
+    }
+
+    /**
+     * Desk shortcut: records a FIRST consent answer only (channel and language untouched). The same value again writes
+     * nothing. UNKNOWN is never a valid answer here (a consent is not reset through this path).
+     * <p>It never overrides an answer already given (GRANTED ↔ WITHDRAWN) and never re-grants a consent that a contact
+     * change has just reset to UNKNOWN: those stay in the patient file ({@code PUT …/contact-preferences}), where the
+     * EFVP control A-45 (second person, reason or notice to the old contact) will sit. Otherwise « change the e-mail,
+     * one click on the desk, send the link » would redirect the patient's messages in three clicks.
+     */
+    @Transactional
+    public ContactConsent setConsent(Long patientId, ContactConsent consent, Actor actor) {
+        if (consent == null || consent == ContactConsent.UNKNOWN) {
+            throw ApiException.validation("contactConsent", "must be GRANTED or WITHDRAWN");
+        }
+        Patient p = patients.findById(patientId).orElseThrow(PatientNotFoundException::new);
+        ContactConsent from = p.getContactConsent();
+        if (from == consent) {
+            return consent;
+        }
+        if (from != ContactConsent.UNKNOWN) {
+            throw ApiException.invalidState("Consent is already recorded; change it in the patient's contact preferences");
+        }
+        if (CONTACT_CHANGE_SUB.equals(p.getContactConsentUpdatedBySub())) {
+            throw ApiException.invalidState("Consent was reset by a contact change; record it in the patient's contact preferences");
+        }
+        p.setContactConsent(consent);
+        p.setContactConsentUpdatedAt(Instant.now(clock));
+        p.setContactConsentUpdatedBySub(actor.sub());
+        p.setContactConsentUpdatedByName(actor.name());
+        patients.saveAndFlush(p);
+        audit.recordChange(actor, AuditAction.CONTACT_PREFERENCES_UPDATED, patientId, AuditResource.PATIENT, patientId,
+                "contactConsent; via=desk; from=" + from.name());
+        return consent;
     }
 
     private static ContactPreferencesDTO toDto(Patient p, ClinicSettings cfg) {
