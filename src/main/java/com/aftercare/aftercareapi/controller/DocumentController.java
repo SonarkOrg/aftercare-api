@@ -30,8 +30,10 @@ public class DocumentController {
     }
 
     @GetMapping("/api/patients/{id:\\d+}/documents")
-    public List<DocumentDTO> list(@PathVariable Long id) {
-        return documents.list(id);
+    public List<DocumentDTO> list(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        List<DocumentDTO> out = documents.list(id);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, id, AuditResource.DOCUMENT, null, "section=documents");
+        return out;
     }
 
     @PostMapping(value = "/api/patients/{id:\\d+}/documents", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

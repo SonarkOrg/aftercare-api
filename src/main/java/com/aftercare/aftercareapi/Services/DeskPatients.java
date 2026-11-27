@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import java.time.Period;
 
 /**
- * Pure helper, the only place that builds {@link DeskPatientDTO}. It never reads {@code healthNumberMasked}, never
+ * Pure helper, the only place that builds {@link DeskPatientDTO}. It never reads a health number (there is no stored mask since PRIV-A-01), never
  * decrypts anything and only null-checks {@code healthNumberEnc} (for {@code card.onFile}), so a desk shape cannot leak a
  * health number.
  */

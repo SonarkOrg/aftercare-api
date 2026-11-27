@@ -37,6 +37,9 @@ public class StaffMember {
     @Enumerated(EnumType.STRING)
     @Column(length = 2)
     private Language uiLanguage;
+    /** PRIV-A-23: additive grant of AUDIT_READ to the person in charge of the protection of information. */
+    @Column(nullable = false)
+    private boolean privacyOfficer = false;
     @Column(nullable = false)
     private boolean active;
     @Column(nullable = false)

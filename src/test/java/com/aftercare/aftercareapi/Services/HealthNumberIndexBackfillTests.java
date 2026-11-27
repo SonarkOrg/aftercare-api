@@ -48,7 +48,7 @@ class HealthNumberIndexBackfillTests extends DeskTestData {
         jdbc.update("update patients set first_name_key = null, last_name_key = null, name_tokens = null, phone_rev = null, health_number_hash = null where id = ?", id);
         // a row whose ciphertext cannot be decrypted (wrong patient id as AAD)
         long bad = newPatientWith("Zzz-Test Bad", "Bad" + letters(), null, null);
-        jdbc.update("update patients set health_number_enc = ?, health_number_masked = '•••• •••• ••00', health_number_hash = null where id = ?",
+        jdbc.update("update patients set health_number_enc = ?, health_number_hash = null where id = ?",
                 crypto.encrypt(namFor(dob, false), bad + 1000), bad);
 
         run();

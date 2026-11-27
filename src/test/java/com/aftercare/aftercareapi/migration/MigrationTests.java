@@ -24,9 +24,9 @@ class MigrationTests extends IntegrationTest {
     Flyway flyway;
 
     @Test
-    void v1ToV8AreAppliedSuccessfully() {
+    void v1ToV9AreAppliedSuccessfully() {
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
         for (MigrationInfo m : applied) {
             assertTrue(m.getState().isApplied() && !m.getState().isFailed(), m.getVersion() + " " + m.getState());
         }
@@ -131,20 +131,70 @@ class MigrationTests extends IntegrationTest {
     }
 
     @Test
-    void v8RewritesAV7MaskToTheLastTwoCharacters() throws Exception {
-        String url = "jdbc:h2:mem:v8mask" + uniq() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1";
+    void v9DropsTheMaskColumnAndKeepsTheFilesWhenUpgradingFromV8() throws Exception {
+        String url = "jdbc:h2:mem:v9mask" + uniq() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1";
         String[] locations = {"classpath:db/migration/h2", "classpath:db/migration/common"};
-        Flyway.configure().dataSource(url, "sa", "").locations(locations).target("7").load().migrate();
+        Flyway.configure().dataSource(url, "sa", "").locations(locations).target("8").load().migrate();
         try (var con = java.sql.DriverManager.getConnection(url, "sa", "")) {
-            con.createStatement().executeUpdate("insert into patients (first_name, last_name, health_number_masked) values ('Zzz-Test', 'V7', 'TREM \u2022\u2022\u2022\u2022 \u2022\u202212')");
-            con.createStatement().executeUpdate("insert into patients (first_name, last_name) values ('Zzz-Test', 'NoCard')");
+            con.createStatement().executeUpdate("insert into patients (first_name, last_name, health_number_masked) values ('Zzz-Test', 'V8', '\u2022\u2022\u2022\u2022 \u2022\u2022\u2022\u2022 \u2022\u202212')");
+            con.createStatement().executeUpdate("insert into clinic_settings (id, name, province, default_language, notify_high, notify_medium, version) values (1, 'Zzz-Test clinic', 'QC', 'FR', true, true, 0)");
+            con.createStatement().executeUpdate("insert into staff_members (display_name, role, access_role, active, created_at, created_by_sub, updated_at, updated_by_sub, version) "
+                    + "values ('Zzz-Test staff', 'OTHER', 'NURSE', true, now(), 'm', now(), 'm', 0)");
             Flyway.configure().dataSource(url, "sa", "").locations(locations).load().migrate();
-            var rs = con.createStatement().executeQuery("select last_name, health_number_masked from patients order by id");
+            var rs = con.createStatement().executeQuery("select count(*) from patients where last_name = 'V8'");
             assertTrue(rs.next());
-            assertEquals("\u2022\u2022\u2022\u2022 \u2022\u2022\u2022\u2022 \u2022\u202212", rs.getString(2));
+            assertEquals(1, rs.getInt(1), "the file survives");
+            rs = con.createStatement().executeQuery("select count(*) from information_schema.columns where table_name = 'patients' and column_name = 'health_number_masked'");
             assertTrue(rs.next());
-            assertNull(rs.getString(2), "a file without a number stays without a mask");
+            assertEquals(0, rs.getInt(1), "the mask column is gone");
+            // existing rows get the safe defaults
+            rs = con.createStatement().executeQuery("select collect_gender, collect_address, message_wording from clinic_settings where id = 1");
+            assertTrue(rs.next());
+            assertFalse(rs.getBoolean(1));
+            assertFalse(rs.getBoolean(2));
+            assertEquals("NEUTRAL", rs.getString(3));
+            rs = con.createStatement().executeQuery("select privacy_officer from staff_members");
+            assertTrue(rs.next());
+            assertFalse(rs.getBoolean(1));
         }
+    }
+
+    @Test
+    void v9HasNoMaskColumnAndTheGatesStartOff() {
+        assertEquals(0, jdbc.queryForObject("select count(*) from information_schema.columns where table_name = 'patients' and column_name like '%mask%'", Integer.class));
+        assertEquals(List.of("HEALTH_CARD_CAPTURE", "NAM_COLLECTION"), jdbc.queryForList("select gate from privacy_gates order by gate", String.class));
+        assertEquals(0, jdbc.queryForObject("select count(*) from privacy_gates where enabled or decision_ref is not null or decided_at is not null", Integer.class));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("insert into privacy_gates (gate) values ('PORTAL')"));
+    }
+
+    @Test
+    void v9SettingsColumnsAndTheWordingCheck() {
+        jdbc.update("insert into clinic_settings (id, name, province, default_language, notify_high, notify_medium, version) "
+                + "select 1, 'Aftercare clinic', 'QC', 'FR', true, true, 0 where not exists (select 1 from clinic_settings where id = 1)");
+        jdbc.update("update clinic_settings set message_wording = 'STANDARD' where id = 1");
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update("update clinic_settings set message_wording = 'LOUD' where id = 1"));
+        jdbc.update("update clinic_settings set message_wording = 'NEUTRAL', collect_gender = false, collect_address = false where id = 1");
+        assertEquals(Boolean.FALSE, jdbc.queryForObject("select privacy_officer from staff_members limit 1", Boolean.class));
+    }
+
+    @Test
+    void v9AuditAndTimelineChecksCoverTheNewValues() {
+        java.sql.Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        for (String action : List.of("PATIENT_LIST_VIEWED", "PATIENT_DATA_VIEWED", "AGGREGATE_VIEWED", "FOLLOW_UP_CREATED", "FOLLOW_UP_CLOSED",
+                "APPOINTMENT_CREATED", "APPOINTMENT_UPDATED", "APPOINTMENT_STATUS_CHANGED", "APPOINTMENT_DELETED", "ALERT_ACKNOWLEDGED",
+                "ALERT_RESOLVED", "LINK_OPENED", "LINK_SUBMITTED", "LINK_THREAD_VIEWED", "LINK_LOOKUP_FAILED", "ACCESS_LINK_REVOKED",
+                "PRIVACY_GATE_CHANGED", "APPOINTMENT_CARD_NOTED", "PATIENT_CREATED")) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', ?, 'PATIENT')", now, action);
+        }
+        for (String resource : List.of("FOLLOW_UP", "CHECK_IN", "ALERT", "ACCESS_LINK", "REPORT", "SETTINGS", "APPOINTMENT")) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'PATIENT_FILE_VIEWED', ?)", now, resource);
+        }
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'LINK_PEEKED', 'PATIENT')", now));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', 'PATIENT_FILE_VIEWED', 'NOPE')", now));
+        assertEquals(1, jdbc.queryForObject("select count(*) from information_schema.check_constraints where constraint_name = 'patient_activity_kind_check' and check_clause like '%ACCESS_LINK_REVOKED%'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("select count(*) from information_schema.check_constraints where constraint_name = 'patient_activity_kind_check' and check_clause like '%APPOINTMENT_ARRIVED%'", Integer.class));
     }
 
     @Test

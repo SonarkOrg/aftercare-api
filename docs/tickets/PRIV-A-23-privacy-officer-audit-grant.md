@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-23 (`docs/compliance/README.md`, `efvp-produit.md` §10); risk R-05 |
 | Severity / gate | High / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged (`MeControllerTests`, `StaffContextFilter` neighbours, fixtures). PRIV-A-24, A-25 and A-27 put their screens on the page created here. |
@@ -97,3 +97,17 @@ Overlap with 1B (§11.7): **yes, small** — `T/security/MeControllerTests.java`
 - [PO] Whether the privacy officer should also see NAM reveal *reasons* in clear (they do, through the log) and
   whether two people may hold the grant (build allows any number).
 - [owner] A separate AUDITOR role instead of the flag: not built; the flag can be mapped to one later without data loss.
+
+## Wave-2 contract delivered (w2-contract, 2026-11-27)
+- DONE: V9 `staff_members.privacy_officer`; `StaffMember.privacyOfficer`; `StaffPrincipal.privacyOfficer` (last component); `StaffDTO.privacyOfficer` (filled), `StaffRequest.Boolean privacyOfficer` (**not yet persisted**); `RolePermissions.effective(role, flag)` used by `StaffContextFilter` and `MeController` (unit-tested); no new `Permission` value (A-07 adds `RESTRICTION_MANAGE` to `effective`); web `Staff.privacyOfficer`, `StaffRequest.privacyOfficer`, fixture, lazy `/privacy` route (`AUDIT_READ`) with `PrivacyComponent` hosting `app-access-log` (the log is still ALSO in Settings), keys `page.privacy`, `shell.nav.privacy`, `staff.privacyOfficer*`, `staff.chip.privacyOfficer`, `privacy.*`, `settings.access.moved`; `i18n-check.mjs` maps `components/privacy` to the pages scope.
+- LEFT: StaffService persistence + `STAFF_ROLE_CHANGED privacyOfficer=on|off`, staff form and chip, nav item, moving the tab out of Settings, tests (`MeControllerTests` list, `StaffRbacTests`, role-matrix additive spec).
+
+## Implemented (w2-po, 2026-11-27)
+- Backend: `StaffService` persists `privacyOfficer` (create: absent = false; update: `null` keeps the stored value), one `STAFF_ROLE_CHANGED` row with detail `privacyOfficer=on|off` per real change (also on create with the flag on), no row when the value is unchanged. `PrivacyGates.permissions` wraps `RolePermissions.effective` for the filter and `/api/me`. Tests: `security/PrivacyOfficerTests` (acceptance 1, 2, 4, 5 + create + deactivate), `RolePermissionsEffectiveTests` (contract), `MeControllerTests` unchanged (the additive list is asserted in `PrivacyOfficerTests`), `MigrationTests` (acceptance 6, contract).
+- Web: staff form checkbox + help, neutral chip « Resp. vie privée » (`privacyOfficerChip()`; the key lives in the core dictionary because chips render in the shared component), nav item « Vie privée » (`AUDIT_READ`, icon `shield`), Settings « Journal des accès » tab now says it moved and links to `/privacy` (the log is no longer rendered in Settings), specs: staff directory, shell, settings, `auth/privacy-officer.spec.ts` (guards + additive grant), pseudo/fr-ui specs.
+- Deviation: the role-matrix grid file `testing/role-matrix.spec.ts` is untouched; the additive spec is the new `auth/privacy-officer.spec.ts`.
+- Not built here (other tickets): the slots for A-24/A-25/A-05/A-27 (the page has one tab).
+
+## Review fixes (lead, 2026-11-27)
+
+- /privacy access log under 600 px: each event is a stacked tile (label above value, `--g-tile`, nothing truncated) via `.audit-table--stack` in `views.css`; the patient-file audit tab is unchanged. Native date inputs still follow the browser locale (known, web CLAUDE.md).

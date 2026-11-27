@@ -1,6 +1,8 @@
 package com.aftercare.aftercareapi.Services;
 
 import com.aftercare.aftercareapi.Enums.AccessLinkKind;
+import com.aftercare.aftercareapi.Enums.AuditAction;
+import com.aftercare.aftercareapi.Enums.AuditResource;
 import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Models.Appointment;
 import com.aftercare.aftercareapi.Models.AppointmentIntake;
@@ -28,10 +30,13 @@ public class PublicQuestionnaireService {
     private final CheckInService checkInService;
     private final AppointmentService appointmentService;
     private final ObjectMapper mapper;
+    private final AuditService audit;
     private final Clock clock;
 
     public PublicQuestionnaireService(AccessLinkService accessLinkService, CheckInService checkInService,
-                                      AppointmentService appointmentService, ObjectMapper mapper, Clock clock) {
+                                      AppointmentService appointmentService, ObjectMapper mapper, AuditService audit,
+                                      Clock clock) {
+        this.audit = audit;
         this.accessLinkService = accessLinkService;
         this.checkInService = checkInService;
         this.appointmentService = appointmentService;
@@ -39,9 +44,12 @@ public class PublicQuestionnaireService {
         this.clock = clock;
     }
 
-    @Transactional(readOnly = true)
+    /** Not read-only: the PRIV-A-02 link-open row is written in this same transaction (no second connection). */
+    @Transactional
     public PublicSessionDTO get(String code) {
         PatientAccessLink link = usableLink(code);
+        // actor patient:link:{id}; throttled to one row per link per 5 minutes so a link scanner cannot flood the log
+        audit.recordLinkEvent(link.getId(), AuditAction.LINK_OPENED, patientIdOf(link), AuditResource.ACCESS_LINK, null, true);
         if (link.getKind() == AccessLinkKind.FOLLOW_UP) {
             FollowUp f = link.getFollowUp();
             return new PublicSessionDTO("FOLLOW_UP_CHECKIN", checkInService.existsToday(f),
@@ -58,12 +66,22 @@ public class PublicQuestionnaireService {
     @Transactional
     public PublicSubmitResultDTO submit(String code, JsonNode body) {
         PatientAccessLink link = usableLink(code);
+        PublicSubmitResultDTO out;
         if (link.getKind() == AccessLinkKind.FOLLOW_UP) {
             CheckIn c = checkInService.submit(link.getFollowUp(), body);
-            return new PublicSubmitResultDTO("FOLLOW_UP_CHECKIN", c.getSubmittedAt(), c.getCheckInDate());
+            out = new PublicSubmitResultDTO("FOLLOW_UP_CHECKIN", c.getSubmittedAt(), c.getCheckInDate());
+        } else {
+            AppointmentIntake i = appointmentService.submitIntake(link.getAppointment(), body);
+            out = new PublicSubmitResultDTO("APPOINTMENT_INTAKE", i.getSubmittedAt(), null);
         }
-        AppointmentIntake i = appointmentService.submitIntake(link.getAppointment(), body);
-        return new PublicSubmitResultDTO("APPOINTMENT_INTAKE", i.getSubmittedAt(), null);
+        // a submission is a state change and is rare (the second one is refused), so it is never throttled
+        audit.recordLinkEvent(link.getId(), AuditAction.LINK_SUBMITTED, patientIdOf(link), AuditResource.ACCESS_LINK,
+                link.getKind() == AccessLinkKind.FOLLOW_UP ? "kind=follow-up" : "kind=appointment", false);
+        return out;
+    }
+
+    private static Long patientIdOf(PatientAccessLink link) {
+        return link.getFollowUp() != null ? link.getFollowUp().getPatient().getId() : link.getAppointment().getPatient().getId();
     }
 
     private PatientAccessLink usableLink(String code) {

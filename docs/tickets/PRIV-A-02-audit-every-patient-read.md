@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-02 (`docs/compliance/README.md`, `efvp-produit.md` §10 and §8.2); risks R-05, R-27, R-45, R-85 |
 | Severity / gate | Critical / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (it adds `AuditService.recordAccessBatch`, `PATIENT_CREATED` and re-creates the audit CHECK lists in V8). Feeds PRIV-A-24, PRIV-A-27. |
@@ -149,3 +149,12 @@ Overlap with 1B (§11.7): **yes** — `AuditService.java` and `AuditAction.java`
   aggregate row per actor per day instead of a row per call (the README asks to audit them; per-call rows on a 30 s poll
   would bury real reads).
 - [PO] How long `LINK_*` rows and `LINK_LOOKUP_FAILED` rows are kept (same `auditMonths` today).
+
+## Wave-2 contract delivered (w2-contract, 2026-11-27)
+- DONE: `AuditAction` (+15 ticket values, +`ACCESS_LINK_REVOKED`, +`PRIVACY_GATE_CHANGED`), `AuditResource` (+`FOLLOW_UP`, `CHECK_IN`, `ALERT`, `ACCESS_LINK`, `REPORT`, and `SETTINGS` for A-40), both CHECK constraints re-created in V9 with every V8 value kept; web `AuditAction`/`AuditResource` unions, `AUDIT_ACTIONS`, `enum-values.ts` and the 17 + 6 fr/en labels in `core.*` (acceptance 11 holds). No new endpoint.
+- LEFT: everything else (AuditService generalisation, controllers, services, link traffic, failure counter job, tests).
+
+## Review fixes (lead, 2026-11-27)
+
+- NOT_STAFF denials are throttled per matched AccessPolicy rule, not per raw path, so a non-staff login walking `/api/patients/1..N/…` writes one row per rule and window (test `AuditReadCoverageTests.notStaffDenialsAreThrottledPerRuleNotPerPatient`). Staff denials keep the per-path key.
+- Not changed: `LinkFailureAuditJob` takes the cluster lock to flush a per-instance counter; with several instances a loser's counts wait for a later run (bounded, not lost). Accepted for now: one instance per clinic (A-50).

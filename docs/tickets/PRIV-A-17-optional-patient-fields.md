@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-17 (`docs/compliance/README.md`, `efvp-produit.md` §4.1, §4.3, §10); non-compliance R-52 |
 | Severity / gate | Critical / Prod |
-| Status | todo (partly delivered by phase 1B, see "Current state") |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code |
 | Size | M (1-2 days for the part 1B does not deliver) |
 | Depends on | Phase 1B merged (relaxed `PatientDTO`, nullable-safe patient file). [PO] the purpose of gender and address (A-17 row of §4.3) — the build ships with the most protective default below. |
@@ -132,3 +132,17 @@ the NAM" test.
   under art. 111 and should be logged).
 - [PO] Whether "gender" should rather be "sex at birth" for a clinical purpose; values above are a placeholder list.
 - Shrinking the patients list row (`PatientSummaryDTO`) is A-03.
+
+## Wave-2 contract delivered (w2-contract, 2026-11-27)
+- DONE: V9 columns `clinic_settings.collect_gender|collect_address` (default false), `ClinicSettings` fields, `ClinicSettingsDTO` (+`collectGender`, `collectAddress`, filled by `toDto`), `ClinicSettingsRequest` (+nullable `Boolean collectGender|collectAddress`, **not yet persisted**), `IntegrationTest.resetNotificationSettings` resets both; web models (`ClinicSettings.collectGender|collectAddress`), fixture `CLINIC`, keys (`settings.clinic.collect*`, `patients.form.genderNone|genderX|genderUndisclosed|emailOptional|phoneOptional`, `error.field.notCollected`) and the `FIELD_MESSAGE_KEYS` rows for `gender|` and `address|is not collected by this clinic`.
+- LEFT: everything behaviour (service apply/audit, 400 on a non-collected value, null in outputs, seeder sets both true, forms, settings switches, tests).
+
+## Implemented (w2-fields, 2026-11-27)
+- `PatientService` reads `collect_gender` / `collect_address` (repository, defaults false when the row is missing); register and update refuse a non-blank gender or address with 400 `gender|address` = `is not collected by this clinic`; update neither compares nor writes a non-collected field (stored value kept, no audit entry); every output (`getPatientById`, `getPatientSummaries`, register and update answers) nulls the field. `PatientDTO.convertGender` removed. `ClinicSettingsService.update` persists the two switches (null = unchanged) and names them in the `CLINIC_SETTINGS_UPDATED` detail. `LocalDataSeeder` turns both on.
+- Tests: `PatientFieldsTests` (4), `HealthNumberNeverDerivesGenderTests` (2, includes the source scan), `MigrationTests` (V9 defaults, existing). Karma: add-patient drawer, edit drawer, detail, settings specs.
+- Deviations: the ticket's V{next} migration is the contract's V9 (no new migration). Existing tests that registered patients with gender/address (`IntegrationTest.newPatient`, `DeskTestBase`, 8 test classes) now omit them, because the default is off; `PatientControllerTests` switches both on in `@BeforeEach`. The web gender list is `« — », female, male, x, undisclosed` (value `x`, `undisclosed`). Patient detail hides the gender/address rows when null (instead of « — »). The settings switches sit in a fieldset under the clinic form (`#c-collect-gender`, `#c-collect-address`).
+
+## Review fixes (lead, 2026-11-27)
+
+- Web patient-edit: a field the form does not show (gender/address not collected, or clinic settings failed to load / changed since the tab read them) is sent back exactly as the server returned it, so a save can never erase a stored value nobody saw (spec « when the clinic settings cannot be read »). Server unchanged (null still means clear when collection is on; a partial-update contract would be a separate ticket).
+- Dashboard « Appeler » on a missed check-in is shown only when the patient has a phone (no more `tel:undefined`).

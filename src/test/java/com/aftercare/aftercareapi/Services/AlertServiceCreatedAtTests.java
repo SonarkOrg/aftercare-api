@@ -29,7 +29,7 @@ class AlertServiceCreatedAtTests {
     private final AlertRepository alerts = mock(AlertRepository.class);
     private final ActivityService activity = mock(ActivityService.class);
     private final AlertService service = new AlertService(alerts, mock(PatientRepository.class), mock(QuestionnaireRegistry.class),
-            activity, mock(ActorResolver.class), Clock.fixed(NOW, ZoneOffset.UTC));
+            activity, mock(ActorResolver.class), mock(AuditService.class), Clock.fixed(NOW, ZoneOffset.UTC));
 
     private CheckIn checkIn(Instant submittedAt) {
         Patient p = new Patient();

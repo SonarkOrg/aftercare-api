@@ -53,7 +53,8 @@ public class SecurityConfig {
     @Bean
     @Order(2)
     public SecurityFilterChain publicFilterChain(HttpSecurity http, RateLimitProperties rateLimit, Clock clock,
-                                                 ObjectMapper mapper, org.springframework.core.env.Environment env) throws Exception {
+                                                 ObjectMapper mapper, org.springframework.core.env.Environment env,
+                                                 com.aftercare.aftercareapi.config.security.LinkFailureCounter linkFailures) throws Exception {
         com.aftercare.aftercareapi.config.security.RateLimitStartupCheck.check(rateLimit, env);
         http
                 .securityMatcher("/api/public/**")
@@ -63,14 +64,15 @@ public class SecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll());
         if (rateLimit.enabled()) {
             // Not a bean on purpose: it must run only in this chain, not in the servlet container's own filter chain.
-            http.addFilterBefore(new PublicRateLimitFilter(rateLimit, clock, mapper), AuthorizationFilter.class);
+            http.addFilterBefore(new PublicRateLimitFilter(rateLimit, clock, mapper, linkFailures), AuthorizationFilter.class);
         }
         return http.build();
     }
 
     @Bean
     public SecurityFilterChain securityFilterChain(HttpSecurity http, StaffAccessService staffAccess,
-                                                   StaffAccessDeniedHandler accessDeniedHandler) throws Exception {
+                                                   StaffAccessDeniedHandler accessDeniedHandler,
+                                                   com.aftercare.aftercareapi.Services.PrivacyGates privacyGates) throws Exception {
         http
                 .cors(withDefaults())
                 .csrf(AbstractHttpConfigurer::disable)
@@ -100,7 +102,7 @@ public class SecurityConfig {
                         )
                 )
                 // Not a bean on purpose (it would also be registered in the servlet container's own chain).
-                .addFilterAfter(new StaffContextFilter(staffAccess), BearerTokenAuthenticationFilter.class);
+                .addFilterAfter(new StaffContextFilter(staffAccess, privacyGates), BearerTokenAuthenticationFilter.class);
 
         return http.build();
     }

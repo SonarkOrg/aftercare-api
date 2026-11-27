@@ -1,6 +1,7 @@
 package com.aftercare.aftercareapi.config.security;
 
 import com.aftercare.aftercareapi.Enums.Permission;
+import com.aftercare.aftercareapi.Services.PrivacyGates;
 import com.aftercare.aftercareapi.Services.StaffAccessService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -27,9 +28,11 @@ import java.util.Optional;
 public class StaffContextFilter extends OncePerRequestFilter {
 
     private final StaffAccessService staffAccess;
+    private final PrivacyGates gates;
 
-    public StaffContextFilter(StaffAccessService staffAccess) {
+    public StaffContextFilter(StaffAccessService staffAccess, PrivacyGates gates) {
         this.staffAccess = staffAccess;
+        this.gates = gates;
     }
 
     @Override
@@ -44,7 +47,7 @@ public class StaffContextFilter extends OncePerRequestFilter {
                 StaffPrincipal p = staff.get();
                 authorities.add(new SimpleGrantedAuthority(CurrentStaff.STAFF_AUTHORITY));
                 authorities.add(new SimpleGrantedAuthority("ROLE_" + p.accessRole().name()));
-                for (Permission permission : RolePermissions.ordered(p.accessRole())) {
+                for (Permission permission : gates.permissions(p.accessRole(), p.privacyOfficer())) {
                     authorities.add(new SimpleGrantedAuthority(CurrentStaff.PERMISSION_PREFIX + permission.name()));
                 }
                 request.setAttribute(StaffPrincipal.ATTRIBUTE, p);

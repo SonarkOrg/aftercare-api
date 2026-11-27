@@ -199,6 +199,8 @@ class ReportControllerTests extends IntegrationTest {
         }
         Statistics stats = emf.unwrap(SessionFactory.class).getStatistics();
         stats.setStatisticsEnabled(true);
+        // the first call of the day also writes the aggregate audit row (select + insert): warm it, then count the report only
+        call(get("/api/reports/summary").param("from", "2026-10-01").param("to", "2026-10-31"));
         stats.clear();
         MvcResult r = call(get("/api/reports/summary").param("from", "2026-10-01").param("to", "2026-10-31"));
         assertEquals(200, r.getResponse().getStatus());

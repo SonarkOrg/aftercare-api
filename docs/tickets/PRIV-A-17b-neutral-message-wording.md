@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-17b (`docs/compliance/README.md`, `efvp-produit.md` §5.3, §10); risk R-04 |
 | Severity / gate | Medium / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code |
 | Size | S-M (about 1 day) |
 | Depends on | Nothing technical. [PO] chooses the default wording and validates the texts; build default = NEUTRAL (most protective, art. 104). Coordinate with FD-1 §6.6 (SMS GSM-7) and with 1C, which owns `NotificationTemplates.java` in its phase (spec §9 table, P1C-BE-C). |
@@ -103,3 +103,18 @@ At HEAD `02d00e9`, `M/Services/notifications/NotificationTemplates.java`:
 - [PO] The clinic name itself can reveal the specialty (« Clinique de chirurgie … »); an optional "sender name for
   messages" setting is not built here.
 - FD-1 §6.6 (replace NBSP in STANDARD SMS bodies) stays its own change.
+
+## Wave-2 contract delivered (w2-contract, 2026-11-27)
+- DONE: enum `MessageWording`, V9 column `clinic_settings.message_wording` (default NEUTRAL) + CHECK, `ClinicSettings.messageWording`, `NotificationSettingsDTO.messageWording` (filled by `notificationsDto`), `NotificationSettingsRequest.messageWording` (**nullable in the contract** so the existing settings tests keep passing: make it `@NotNull` with the ticket and fix the test bodies), `IntegrationTest` reset; web `MessageWording` type, `NotificationSettings.messageWording`, request optional, fixture, keys `settings.notif.wording*`.
+- LEFT: templates, renderer, service persistence + audit detail, UI radio, all tests.
+
+## Implemented (w2-fields, 2026-11-27)
+- `NotificationTemplates.sms/email` take a `MessageWording`; NEUTRAL has its own FR/EN SMS lines (FR SMS GSM-7 safe, no accents), FR e-mail lines with accents and NBSP, subjects and the shared footers; STANDARD texts are unchanged. All NEUTRAL texts are placeholders for the privacy officer (comment in code + settings help text). `NotificationRenderer` passes `clinic.getMessageWording()` read at send time (the dispatcher loads the settings per send).
+- `sms()` replaces U+00A0 and U+202F by a plain space in the rendered SMS body only (FD-1 §6.6, done here per the wave plan); e-mail bodies keep them.
+- `NotificationSettingsRequest.messageWording` is now `@NotNull` (missing = 400 field `messageWording`, `LOUD` = 400); the audit detail reads `messageWording=OLD->NEW`. The two settings tests with request bodies (`SettingsNotificationsRetentionTests`, `NotificationProviderOffTests`) now send it.
+- Tests: `NotificationTemplatesTests` (placeholder whitelist for both wordings, banned words, GSM-7 check with the 77-character link in 2 segments, no NBSP in SMS), `MessageWordingTests` (default NEUTRAL, PUT/400/403, wording read at send time), `NotificationDispatcherTests` pin STANDARD in `ready()`. Karma: radio default NEUTRAL, sends the value, static examples.
+- Deviations: the example texts are two new keys `settings.notif.wordingExampleNeutral|Standard` plus `settings.clinic.collectLegend` (not in the contract). The STANDARD FR SMS still uses accents, so it stays UCS-2 (70 chars) even without the NBSP; only the NEUTRAL FR SMS is GSM-7. The FR example shown in Settings uses NBSP (typography test) although the SMS itself has a plain space.
+
+## Review fixes (lead, 2026-11-27)
+
+- French NEUTRAL SMS texts now carry their accents (« répondre à », « réponses »): à é è ù are in the GSM 03.38 basic set, so the bodies stay GSM-7 (`NotificationTemplatesTests` checks every body against the full basic + extension table). The table in Scope above shows the earlier unaccented text; the code is the reference. Still placeholders for the privacy officer. The Settings example (web) is corrected the same way.

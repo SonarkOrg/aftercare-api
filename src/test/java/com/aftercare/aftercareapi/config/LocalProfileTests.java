@@ -117,18 +117,21 @@ class LocalProfileTests {
     }
 
     @Test
-    void phase1bSeedIsIndexedByTheBackfillAndTheMasksAndExpiriesAreRight() {
+    void phase1bSeedIsIndexedByTheBackfillAndTheExpiriesAreRight() {
         java.time.LocalDate today = java.time.LocalDate.now(clock);
-        var marie = jdbc.queryForMap("select health_number_hash, health_number_masked, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where email = 'marie.tremblay@example.com'");
-        var jean = jdbc.queryForMap("select health_number_hash, health_number_masked, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where email = 'jean.gagnon@example.com'");
-        var sophie = jdbc.queryForMap("select health_number_enc, health_number_hash, health_number_masked, health_card_expiry_year, health_card_expiry_month from patients where email = 'sophie.roy@example.com'");
+        var marie = jdbc.queryForMap("select health_number_hash, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where email = 'marie.tremblay@example.com'");
+        var jean = jdbc.queryForMap("select health_number_hash, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where email = 'jean.gagnon@example.com'");
+        var sophie = jdbc.queryForMap("select health_number_enc, health_number_hash, health_card_expiry_year, health_card_expiry_month from patients where email = 'sophie.roy@example.com'");
         // the backfill ran after the seeder: both seeded numbers have their blind index
         assertEquals(crypto.blindIndex("TREM68541212"), marie.get("health_number_hash"));
         assertEquals(crypto.blindIndex("GAGJ59110312"), jean.get("health_number_hash"));
-        // the shortened mask (two characters only)
-        assertEquals("•••• •••• ••12", marie.get("health_number_masked"));
-        assertEquals("•••• •••• ••12", jean.get("health_number_masked"));
-        assertEquals(0, jdbc.queryForObject("select count(*) from patients where health_number_masked is not null and health_number_masked not like '•••• •••• ••__'", Integer.class));
+        assertEquals(2, jdbc.queryForObject("select count(*) from patients where email in ('marie.tremblay@example.com','jean.gagnon@example.com') and health_number_enc is not null and health_number_hash is not null", Integer.class));
+        for (String[] e : new String[][]{{"marie.tremblay@example.com", "TREM68541212"}, {"jean.gagnon@example.com", "GAGJ59110312"}}) {
+            var row = jdbc.queryForMap("select id, health_number_enc from patients where email = ?", e[0]);
+            assertEquals(e[1], crypto.decrypt((String) row.get("health_number_enc"), ((Number) row.get("id")).longValue()));
+        }
+        // no stored mask any more (PRIV-A-01)
+        assertEquals(0, jdbc.queryForObject("select count(*) from information_schema.columns where table_name = 'patients' and column_name like '%mask%'", Integer.class));
         // Marie: 24 months from today, valid; Jean: the month before today, expired
         java.time.LocalDate valid = today.plusMonths(24);
         java.time.LocalDate expired = today.minusMonths(1);
@@ -144,7 +147,6 @@ class LocalProfileTests {
         // Sophie keeps no number and no expiry
         assertNull(sophie.get("health_number_enc"));
         assertNull(sophie.get("health_number_hash"));
-        assertNull(sophie.get("health_number_masked"));
         assertNull(sophie.get("health_card_expiry_year"));
         assertNull(sophie.get("health_card_expiry_month"));
         // every patient has name keys and tokens; every phone has its reversed key
@@ -180,7 +182,7 @@ class LocalProfileTests {
         long marie = patients.findByEmail("marie.tremblay@example.com").orElseThrow().getId();
         mockMvc.perform(get("/api/patients/" + marie + "/medical").header("Authorization", auth))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.healthNumberMasked").value("•••• •••• ••12"))
+                .andExpect(jsonPath("$.healthNumberOnFile").value(true))
                 .andExpect(jsonPath("$.dateOfBirth").value("1968-04-12"))
                 .andExpect(jsonPath("$.allergies[0].substance").value("Penicillin"))
                 .andExpect(jsonPath("$.medications.length()").value(3))
@@ -276,5 +278,14 @@ class LocalProfileTests {
         assertEquals(notes, noteRepository.count());
         assertEquals(docs, documentRepository.count());
         assertEquals(messages, messageRepository.count());
+    }
+
+    /** PRIV-A-40: the local seed switches both privacy gates on (reference "local seed"), and local is not enforced anyway. */
+    @Test
+    void theSeedSwitchesBothPrivacyGatesOn() throws Exception {
+        assertEquals(2, jdbc.queryForObject("select count(*) from privacy_gates where enabled and decision_ref = 'local seed'", Integer.class));
+        String body = mockMvc.perform(get("/api/me").header("Authorization", "Bearer " + token()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(om.readTree(body).get("permissions").toString().contains("HEALTH_CARD_CAPTURE"));
     }
 }

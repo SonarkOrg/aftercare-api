@@ -28,7 +28,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * 403 for an authenticated caller: NOT_STAFF when the login has no active staff member (not audited), otherwise
+ * 403 for an authenticated caller: NOT_STAFF when the login has no active staff member (audited as ACCESS_DENIED with detail starting NOT_STAFF), otherwise
  * FORBIDDEN, which is audited as ACCESS_DENIED with the method and the matching rule pattern.
  */
 @Component
@@ -81,6 +81,21 @@ public class StaffAccessDeniedHandler implements AccessDeniedHandler {
         boolean staff = auth != null && auth.getAuthorities().stream()
                 .anyMatch(a -> CurrentStaff.STAFF_AUTHORITY.equals(a.getAuthority()));
         if (!staff) {
+            // PRIV-A-02: a login that is not (or no longer) active staff is audited too, with the same throttle
+            try {
+                if (auth != null && auth.getName() != null) {
+                    // keyed on the matched RULE, not the raw path: a non-staff login walking /api/patients/1..N/... writes
+                    // one row per rule and window, not one row per patient (the staff API has no rate limit yet, A-05)
+                    String rule = AccessPolicy.firstMatch(request).map(AccessPolicy.Rule::pattern).orElse("/api/**");
+                    String key = "NOT_STAFF|" + auth.getName() + "|" + request.getMethod() + " " + rule;
+                    if (shouldAudit(key)) {
+                        audit.recordAccess(new Actor(auth.getName(), null), AuditAction.ACCESS_DENIED, patientId(request),
+                                AuditResource.ENDPOINT, null, "NOT_STAFF " + request.getMethod() + " " + rule);
+                    }
+                }
+            } catch (RuntimeException e) {
+                log.warn("Could not record NOT_STAFF denial ({})", e.getClass().getSimpleName());
+            }
             write(response, new ApiError(403, "NOT_STAFF", NOT_STAFF_MESSAGE, Map.of()));
             return;
         }

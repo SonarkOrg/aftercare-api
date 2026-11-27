@@ -39,11 +39,6 @@ public final class HealthNumbers {
         return monthOk && day >= 1 && day <= 31;
     }
 
-    /** TREM68541212 becomes "•••• •••• ••12": only the last two characters are kept (D10; the rest rebuilt the number from the birth date). */
-    public static String mask(String normalized) {
-        return "•••• •••• ••" + normalized.substring(normalized.length() - 2);
-    }
-
     /**
      * The birth dates a valid number can stand for: YY, MM % 50 and DD from the digits; 1900+YY and 2000+YY are kept when
      * they are real dates not after {@code today}, newest first. Empty for an invalid number or an impossible date.
@@ -78,6 +73,27 @@ public final class HealthNumbers {
         int month = Integer.parseInt(normalized.substring(6, 8)) % 50;
         int day = Integer.parseInt(normalized.substring(8, 10));
         return yy == dob.getYear() % 100 && month == dob.getMonthValue() && day == dob.getDayOfMonth();
+    }
+
+    /**
+     * True when {@code s} holds a STRUCTURALLY VALID number somewhere in its raw text (4 letters, 8 digits with optional single
+     * separators, month 01-12/51-62, day 01-31). Every overlapping candidate is tried, so "Décision 2026-11-27" (month 20) passes
+     * while "vérif TREM 6854 1212" does not. For free text that reaches audit or settings rows; false for null.
+     */
+    public static boolean containsValidHealthNumber(String s) {
+        if (s == null) {
+            return false;
+        }
+        java.util.regex.Matcher m = NAM_SHAPED.matcher(s);
+        int from = 0;
+        while (from < s.length() && m.find(from)) {
+            String candidate = m.group().toUpperCase(Locale.ROOT).replaceAll("[^A-Z0-9]", "");
+            if (isValid(candidate)) {
+                return true;
+            }
+            from = m.start() + 1;
+        }
+        return false;
     }
 
     /** True when {@code s} contains something shaped like a number (4 letters, 8 digits, optional single separators); false for null. */

@@ -38,8 +38,12 @@ public class AuditController {
         Paging.check(page, size);
         String sub = checkActorSub(actorSub);
         PageResponse<AuditEventDTO> result = audit.list(id, sub, page, size);
+        // PRIV-A-02: every page; page 0 as before (detail null), later pages once per actor/patient/filter/day
         if (page == 0) {
             audit.recordAccess(actors.from(jwt), AuditAction.AUDIT_LOG_VIEWED, id, AuditResource.AUDIT_LOG, null, null);
+        } else {
+            audit.recordDaily(actors.from(jwt), AuditAction.AUDIT_LOG_VIEWED, AuditResource.AUDIT_LOG, id,
+                    sub == null ? "page=n" : "actorSub; page=n");
         }
         return result;
     }
@@ -68,15 +72,19 @@ public class AuditController {
         Instant start = f.atStartOfDay(clock.getZone()).toInstant();
         Instant end = t.plusDays(1).atStartOfDay(clock.getZone()).toInstant();
         PageResponse<AuditEventDTO> result = audit.listAll(sub, action, patientId, start, end, page, size);
+        List<String> used = new ArrayList<>();
+        if (sub != null) used.add("actorSub");
+        if (action != null) used.add("action");
+        if (patientId != null) used.add("patientId");
+        if (from != null) used.add("from");
+        if (to != null) used.add("to");
         if (page == 0) {
-            List<String> used = new ArrayList<>();
-            if (sub != null) used.add("actorSub");
-            if (action != null) used.add("action");
-            if (patientId != null) used.add("patientId");
-            if (from != null) used.add("from");
-            if (to != null) used.add("to");
             audit.recordAccess(actors.from(jwt), AuditAction.AUDIT_LOG_VIEWED, null, AuditResource.AUDIT_LOG, null,
                     used.isEmpty() ? null : String.join(",", used));
+        } else {
+            // filters are named (never their values); one row per actor and filter set per day for later pages
+            audit.recordDaily(actors.from(jwt), AuditAction.AUDIT_LOG_VIEWED, AuditResource.AUDIT_LOG, null,
+                    (used.isEmpty() ? "" : String.join(",", used) + "; ") + "page=n");
         }
         return result;
     }

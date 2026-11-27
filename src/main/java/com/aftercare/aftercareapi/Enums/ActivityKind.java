@@ -18,7 +18,9 @@ public enum ActivityKind {
     MESSAGE_FROM_PATIENT(TimelineCategory.MESSAGE),
     MESSAGE_TO_PATIENT(TimelineCategory.MESSAGE),
     APPOINTMENT_ARRIVED(TimelineCategory.APPOINTMENT),
-    APPOINTMENT_ARRIVAL_UNDONE(TimelineCategory.APPOINTMENT);
+    APPOINTMENT_ARRIVAL_UNDONE(TimelineCategory.APPOINTMENT),
+    /** PRIV-A-06: staff revoked the patient's link(s). Filed under FOLLOW_UP (no new timeline category). */
+    ACCESS_LINK_REVOKED(TimelineCategory.FOLLOW_UP);
 
     private final TimelineCategory category;
 

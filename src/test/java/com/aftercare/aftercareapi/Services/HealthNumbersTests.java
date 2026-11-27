@@ -36,13 +36,6 @@ class HealthNumbersTests {
         assertFalse(HealthNumbers.isValid("TREM68501212"));
     }
 
-    @Test
-    void mask() {
-        assertEquals("•••• •••• ••12", HealthNumbers.mask("TREM68541212"));
-        assertEquals(14, HealthNumbers.mask("TREM68541212").length());
-        assertFalse(HealthNumbers.mask("TREM68541212").matches(".*[A-Z].*"), "no letter of the number survives in the mask");
-    }
-
     private static final LocalDate TODAY = LocalDate.of(2026, 11, 26);
 
     @Test

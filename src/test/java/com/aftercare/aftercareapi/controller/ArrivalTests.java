@@ -36,9 +36,8 @@ class ArrivalTests extends IntegrationTest {
     /** A patient with a birth date, e-mail and phone and an explicit consent (GRANTED unless told otherwise). */
     private long patient(String dob, boolean contact, String consent) throws Exception {
         String body = """
-                {"firstName":"Arr-%s","lastName":"Desk","email":"arr@example.com","phone":"514-555-0101","gender":"female",
-                 %s "address":{"city":"Montreal","state":"QC","zip":"H2X 1Y4"}}"""
-                .formatted(uniqueSuffix(), dob == null ? "" : "\"dateOfBirth\":\"" + dob + "\",");
+                {"firstName":"Arr-%s","lastName":"Desk","email":"arr@example.com","phone":"514-555-0101"%s}"""
+                .formatted(uniqueSuffix(), dob == null ? "" : ",\"dateOfBirth\":\"" + dob + "\"");
         // confirmNew: every test patient shares one phone number, which the 1B duplicate guard would otherwise refuse
         long id = postJson("/api/patients/register?confirmNew=true", body).get("id").asLong();
         if (!contact) {

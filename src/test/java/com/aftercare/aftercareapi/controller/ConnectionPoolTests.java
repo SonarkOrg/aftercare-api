@@ -75,4 +75,24 @@ class ConnectionPoolTests extends IntegrationTest {
         // the single connection is still usable afterwards
         assertEquals(200, call(get("/api/patients/" + newPatient() + "/medical")).getResponse().getStatus());
     }
+
+    /** PRIV-A-02: the new read audits and the link audits run with a single pooled connection. */
+    @Test
+    void newReadAndLinkAuditsWorkWithAPoolOfOne() throws Exception {
+        long p = newPatient();
+        String code = newFollowUp(p, "VISCERAL_SURGERY", "2026-10-13", null).get("accessCode").asText();
+        for (String path : java.util.List.of("", "/timeline", "/documents", "/alerts", "/follow-ups", "/check-ins",
+                "/emergency-contacts", "/care-team", "/contact-preferences", "/notifications", "/messages?before=9223372036854775807")) {
+            assertEquals(200, call(get("/api/patients/" + p + path)).getResponse().getStatus(), path);
+        }
+        for (String path : java.util.List.of("/api/patients", "/api/alerts", "/api/check-ins", "/api/messages/inbox",
+                "/api/messages/unread-count", "/api/reports/summary")) {
+            assertEquals(200, call(get(path)).getResponse().getStatus(), path);
+        }
+        assertEquals(200, mockMvc.perform(get("/api/public/q/" + code)).andReturn().getResponse().getStatus());
+        assertEquals(200, mockMvc.perform(get("/api/public/q/" + code + "/messages")).andReturn().getResponse().getStatus());
+        assertEquals(1, auditCount(p, "LINK_OPENED"));
+        assertEquals(1, auditCount(p, "LINK_THREAD_VIEWED"));
+        assertEquals(1, auditCount(p, "PATIENT_FILE_VIEWED"));
+    }
 }

@@ -36,8 +36,7 @@ class AuditFilterTests extends IntegrationTest {
         long p = newPatient();
         String u = uniq();
         ensureStaff("auth0|aud-" + u, "Auditor " + u, "NURSE", true);
-        String body = "{\"firstName\":\"Changed\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"514-555-0100\",\"gender\":\"female\","
-                + "\"address\":{\"city\":\"Montreal\",\"state\":\"QC\",\"zip\":\"H2X 1Y4\"}}";
+        String body = "{\"firstName\":\"Changed\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"514-555-0100\"}";
         assertEquals(200, as(staffAs("auth0|aud-" + u), put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON).content(body)).getResponse().getStatus());
         assertEquals(200, as(asRole(AccessRole.ADMIN), put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON)
                 .content(body.replace("Changed", "Again"))).getResponse().getStatus());
@@ -124,10 +123,12 @@ class AuditFilterTests extends IntegrationTest {
         assertEquals("AUDIT_LOG", row.get("resource_type"));
         assertEquals("actorSub,from,to", row.get("detail"));
         assertEquals(SUB_ADMIN, row.get("actor_sub"));
-        // values are never recorded; page 1 is not audited; no filters means no detail
+        // values are never recorded; later pages are audited once per actor, filter set and day (PRIV-A-02); no filters means no detail
         long before = jdbc.queryForObject("select count(*) from audit_events where action = 'AUDIT_LOG_VIEWED'", Long.class);
-        as(asRole(AccessRole.ADMIN), get("/api/audit").param("page", "1"));
-        assertEquals(before, jdbc.queryForObject("select count(*) from audit_events where action = 'AUDIT_LOG_VIEWED'", Long.class));
+        as(asRole(AccessRole.ADMIN), get("/api/audit").param("page", "1").param("size", "7"));
+        as(asRole(AccessRole.ADMIN), get("/api/audit").param("page", "2").param("size", "7"));
+        assertTrue(jdbc.queryForObject("select count(*) from audit_events where action = 'AUDIT_LOG_VIEWED'", Long.class) <= before + 1,
+                "at most one row for later pages with the same filter set");
         as(asRole(AccessRole.ADMIN), get("/api/audit"));
         assertNull(jdbc.queryForList("select detail from audit_events where action = 'AUDIT_LOG_VIEWED' order by id desc", String.class).get(0));
         assertEquals(0, jdbc.queryForObject("select count(*) from audit_events where detail like ?", Integer.class, "%" + secret + "%"));

@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-01 (`docs/compliance/README.md`, `efvp-produit.md` §10, §4.2, D4); risk R-01 |
 | Severity / gate | Critical / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code |
 | Size | M (1-2 days, both repos) |
 | Depends on | Phase 1B merged (spec §11, V8: shortened mask, blind index, desk card endpoints). No owner decision needed: the EFVP and the README rule "No plaintext NAM mask anywhere" already decide it (P2 recommendation). |
@@ -141,3 +141,17 @@ Docs: EFVP `efvp-produit.md` D4, §4.2 last table row and R-01 move to "done" pe
   "`psql` shows no `health_number_masked` value with four letters" becomes "no such column".
 - [PO] P1 (is the NAM needed in this product at all) is unchanged by this ticket; if P1 is "no", a follow-up
   migration clears `health_number_enc` and `health_number_hash` too.
+
+## Wave-2 contract delivered (w2-contract, 2026-11-27)
+- DONE in the contract pass (V9 `V9__wave2_privacy_contract.sql`: `UPDATE … SET health_number_masked = NULL` then `DROP COLUMN`; backend steps 1-7: entity field, mapper line, seeder, `HealthCardService`, `HealthNumbers.mask` deleted, `PatientMedicalDTO.healthNumberOnFile`, `HealthNumberStatusDTO`, reveal DTO without a mask; web model, service, component, fixture, key `pf.medical.hnOnFile`; every existing test that pinned the mask was rewritten). Verified `grep healthNumberMasked` in `src` only finds the two redaction tests that list it as a FORBIDDEN member name.
+- LEFT for the A-01 package: `T/security/NamLeakTests` (acceptance 2), `LocalProfileTests` hash/reveal checks (5, partly there), the psql gate (6), the web acceptance 7 (Karma already checks « Health number on file » and no `•`; add « Aucun au dossier » for `false`), the EFVP change-control edit, the VACUUM FULL note in README is already written.
+
+## Wave-2 package w2-nam result (2026-11-27)
+- Added `T/security/NamLeakTests` (acceptance 2, 3, 4: every GET of the patient, search, health-card and PUT health-number for the four roles; only the reveal carries the NAM; `healthNumberOnFile` true/false/false-after-delete; PUT body exactly `{"healthNumberOnFile":true}`), and in `LocalProfileTests` the seeded Marie and Jean checks (enc and hash non-null, enc decrypts to `TREM68541212` / `GAGJ59110312`) (acceptance 5).
+- psql gate (6) run on a throwaway Postgres database with V1 postgresql + V2..V9: 0 `%mask%` columns on `patients`.
+- EFVP `efvp-produit.md`: D4 row, action A-01 row and a version-history line updated (R-01 score left for the privacy officer until `VACUUM FULL` and backup rotation are done in an environment).
+- Ops note (VACUUM FULL, backup/WAL rotation) was already in the API README.
+
+## Review fixes (lead, 2026-11-27)
+
+- Reveal reason: `POST …/health-number/reveal` refuses a reason that holds a structurally valid number (400 `reason` « must not contain a health number », no audit row), because the reason is stored in the `HEALTH_NUMBER_REVEALED` detail and shown on /privacy. Helper `HealthNumbers.containsValidHealthNumber` (raw text, every overlapping NAM-shaped candidate, `isValid` after stripping separators). Test `NamLeakTests.aRevealReasonHoldingANumberIs400AndWritesNoAuditRow`.

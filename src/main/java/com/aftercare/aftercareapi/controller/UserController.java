@@ -51,18 +51,20 @@ public class UserController {
     }
 
     @GetMapping(value = "api/patients")
-    public ResponseEntity<List<PatientSummaryDTO>> getPatientList() {
-        return ResponseEntity.ok(patientService.getPatientSummaries());
+    public ResponseEntity<List<PatientSummaryDTO>> getPatientList(@AuthenticationPrincipal Jwt jwt) {
+        List<PatientSummaryDTO> out = patientService.getPatientSummaries();
+        // PRIV-A-02: one row per returned patient, once per actor per day; after the read, outside its transaction
+        audit.recordListView(actors.from(jwt), AuditAction.PATIENT_LIST_VIEWED, AuditResource.PATIENT,
+                out.stream().map(PatientSummaryDTO::id).toList(), "list=patients");
+        return ResponseEntity.ok(out);
     }
 
     @GetMapping(value = "api/patients/{patientId}")
     public ResponseEntity<PatientDTO> getPatient(@PathVariable Long patientId, @AuthenticationPrincipal Jwt jwt) {
         PatientDTO dto = patientService.getPatientById(patientId);
-        // Clinicians are already audited by /medical; a demographics-only caller (reception) is audited here.
-        if (!CurrentStaff.has(Permission.CLINICAL_READ)) {
-            audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_FILE_VIEWED, patientId, AuditResource.PATIENT, patientId,
-                    "demographics");
-        }
+        // PRIV-A-02: every role, every call (the demographics are a read of the file whatever the role)
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_FILE_VIEWED, patientId, AuditResource.PATIENT, patientId,
+                "demographics");
         return ResponseEntity.ok(dto);
     }
 

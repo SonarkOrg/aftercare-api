@@ -75,7 +75,10 @@ class AuditControllerTests extends IntegrationTest {
         assertEquals(2, auditCount(p, "AUDIT_LOG_VIEWED"));
         JsonNode p1 = json(call(get("/api/patients/" + p + "/audit").param("size", "2").param("page", "1")));
         assertEquals(1, p1.get("page").asInt());
-        assertEquals(2, auditCount(p, "AUDIT_LOG_VIEWED"), "page 1 is not audited");
+        // PRIV-A-02: every page is audited; later pages once per actor and day
+        assertEquals(3, auditCount(p, "AUDIT_LOG_VIEWED"), "page 1 is audited once per day");
+        call(get("/api/patients/" + p + "/audit").param("size", "2").param("page", "2"));
+        assertEquals(3, auditCount(p, "AUDIT_LOG_VIEWED"), "a further page the same day adds nothing");
         assertEquals(400, call(get("/api/patients/" + p + "/audit").param("size", "101")).getResponse().getStatus());
         assertEquals(404, call(get("/api/patients/987654321/audit")).getResponse().getStatus());
         assertEquals(0, jdbc.queryForObject("select count(*) from audit_events where patient_id = 987654321", Long.class));
@@ -85,8 +88,7 @@ class AuditControllerTests extends IntegrationTest {
     void auditRowsSurvivePatientDeletion() throws Exception {
         long p = newPatient();
         call(put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON).content("""
-                {"firstName":"Test","lastName":"Changed","email":"t@example.com","phone":"514-555-0100","gender":"female",
-                 "address":{"city":"Montreal","state":"QC","zip":"H2X 1Y4"}}"""));
+                {"firstName":"Test","lastName":"Changed","email":"t@example.com","phone":"514-555-0100"}"""));
         assertEquals(204, call(delete("/api/patients/" + p)).getResponse().getStatus());
         assertEquals(1, auditCount(p, "PATIENT_UPDATED"));
         assertEquals(1, auditCount(p, "PATIENT_DELETED"));

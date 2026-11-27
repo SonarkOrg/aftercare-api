@@ -1,6 +1,7 @@
 package com.aftercare.aftercareapi.Services.notifications;
 
 import com.aftercare.aftercareapi.Enums.Language;
+import com.aftercare.aftercareapi.Enums.MessageWording;
 import com.aftercare.aftercareapi.Enums.NotificationTemplate;
 
 import java.util.ArrayList;
@@ -30,6 +31,17 @@ public final class NotificationTemplates {
     private static final Map<NotificationTemplate, String> SMS_EN = new EnumMap<>(NotificationTemplate.class);
     private static final Map<NotificationTemplate, String> SUBJECT_FR = new EnumMap<>(NotificationTemplate.class);
     private static final Map<NotificationTemplate, String> SUBJECT_EN = new EnumMap<>(NotificationTemplate.class);
+
+    // NEUTRAL wording (PRIV-A-17b, art. 104 privacy by default): says only that the clinic wants an answer, never surgery,
+    // follow-up or aftercare. ALL NEUTRAL TEXTS ARE PLACEHOLDERS, TO BE VALIDATED BY THE PRIVACY OFFICER (a valider par la
+    // personne responsable). The French SMS lines are GSM-7 safe (à é è ù are in the GSM 03.38 basic set; only â ê î ô û ç ë ï and
+    // U+00A0/U+202F would force UCS-2, so they use a plain space before ':') and stay in 160/153-character segments; the French
+    // e-mail lines use proper typography.
+    private static final Map<NotificationTemplate, String> SMS_FR_NEUTRAL = new EnumMap<>(NotificationTemplate.class);
+    private static final Map<NotificationTemplate, String> LINE_FR_NEUTRAL = new EnumMap<>(NotificationTemplate.class);
+    private static final Map<NotificationTemplate, String> SMS_EN_NEUTRAL = new EnumMap<>(NotificationTemplate.class);
+    private static final Map<NotificationTemplate, String> SUBJECT_FR_NEUTRAL = new EnumMap<>(NotificationTemplate.class);
+    private static final Map<NotificationTemplate, String> SUBJECT_EN_NEUTRAL = new EnumMap<>(NotificationTemplate.class);
 
     private static final String FOOTER_FR =
             "Ce lien est personnel\u00a0: ne le partagez pas. Ce message est envoyé automatiquement. N'y répondez pas.\n"
@@ -66,6 +78,40 @@ public final class NotificationTemplates {
         SUBJECT_EN.put(NotificationTemplate.APPOINTMENT_LINK, "{clinicName} - Questionnaire before your appointment");
         SUBJECT_FR.put(NotificationTemplate.APPOINTMENT_REMINDER, "{clinicName} \u2013 Rappel\u00a0: questionnaire préalable à votre rendez-vous");
         SUBJECT_EN.put(NotificationTemplate.APPOINTMENT_REMINDER, "{clinicName} - Reminder: pre-appointment questionnaire");
+
+        SMS_FR_NEUTRAL.put(NotificationTemplate.FOLLOW_UP_LINK,
+                "{clinicName} : Bonjour {firstName}, la clinique vous invite à répondre à quelques questions : {link}");
+        LINE_FR_NEUTRAL.put(NotificationTemplate.FOLLOW_UP_LINK,
+                "{clinicName}\u00a0: Bonjour {firstName}, la clinique vous invite à répondre à quelques questions\u00a0: {link}");
+        SMS_EN_NEUTRAL.put(NotificationTemplate.FOLLOW_UP_LINK,
+                "{clinicName}: Hi {firstName}, the clinic invites you to answer a few questions: {link}");
+        SMS_FR_NEUTRAL.put(NotificationTemplate.CHECKIN_REMINDER,
+                "{clinicName} : Bonjour {firstName}, vos réponses d'aujourd'hui sont attendues : {link}");
+        LINE_FR_NEUTRAL.put(NotificationTemplate.CHECKIN_REMINDER,
+                "{clinicName}\u00a0: Bonjour {firstName}, vos réponses d'aujourd'hui sont attendues\u00a0: {link}");
+        SMS_EN_NEUTRAL.put(NotificationTemplate.CHECKIN_REMINDER,
+                "{clinicName}: Hi {firstName}, today's answers are due: {link}");
+        SMS_FR_NEUTRAL.put(NotificationTemplate.APPOINTMENT_LINK,
+                "{clinicName} : Bonjour {firstName}, merci de répondre à quelques questions avant votre visite : {link}");
+        LINE_FR_NEUTRAL.put(NotificationTemplate.APPOINTMENT_LINK,
+                "{clinicName}\u00a0: Bonjour {firstName}, merci de répondre à quelques questions avant votre visite\u00a0: {link}");
+        SMS_EN_NEUTRAL.put(NotificationTemplate.APPOINTMENT_LINK,
+                "{clinicName}: Hi {firstName}, please answer a few questions before your visit: {link}");
+        SMS_FR_NEUTRAL.put(NotificationTemplate.APPOINTMENT_REMINDER,
+                "{clinicName} : Rappel - Bonjour {firstName}, vos réponses avant la visite sont attendues : {link}");
+        LINE_FR_NEUTRAL.put(NotificationTemplate.APPOINTMENT_REMINDER,
+                "{clinicName}\u00a0: Rappel - Bonjour {firstName}, vos réponses avant la visite sont attendues\u00a0: {link}");
+        SMS_EN_NEUTRAL.put(NotificationTemplate.APPOINTMENT_REMINDER,
+                "{clinicName}: Reminder - Hi {firstName}, your answers before the visit are due: {link}");
+
+        SUBJECT_FR_NEUTRAL.put(NotificationTemplate.FOLLOW_UP_LINK, "{clinicName} \u2013 Message de la clinique");
+        SUBJECT_FR_NEUTRAL.put(NotificationTemplate.APPOINTMENT_LINK, "{clinicName} \u2013 Message de la clinique");
+        SUBJECT_FR_NEUTRAL.put(NotificationTemplate.CHECKIN_REMINDER, "{clinicName} \u2013 Rappel\u00a0: message de la clinique");
+        SUBJECT_FR_NEUTRAL.put(NotificationTemplate.APPOINTMENT_REMINDER, "{clinicName} \u2013 Rappel\u00a0: message de la clinique");
+        SUBJECT_EN_NEUTRAL.put(NotificationTemplate.FOLLOW_UP_LINK, "{clinicName} - Message from the clinic");
+        SUBJECT_EN_NEUTRAL.put(NotificationTemplate.APPOINTMENT_LINK, "{clinicName} - Message from the clinic");
+        SUBJECT_EN_NEUTRAL.put(NotificationTemplate.CHECKIN_REMINDER, "{clinicName} - Reminder: message from the clinic");
+        SUBJECT_EN_NEUTRAL.put(NotificationTemplate.APPOINTMENT_REMINDER, "{clinicName} - Reminder: message from the clinic");
     }
 
     private NotificationTemplates() {
@@ -75,15 +121,21 @@ public final class NotificationTemplates {
     public record Rendered(String subject, String body) {
     }
 
-    public static Rendered sms(NotificationTemplate t, Language lang, String firstName, String clinicName, String link) {
-        return new Rendered(null, fill(smsRaw(t, lang), values(firstName, clinicName, null, link)));
+    /**
+     * SMS body. U+00A0 and U+202F (French typography) are outside GSM-7 and would force UCS-2 (70 characters per segment), so
+     * they become a plain space here and only here: e-mail bodies keep them.
+     */
+    public static Rendered sms(NotificationTemplate t, Language lang, MessageWording wording, String firstName,
+                               String clinicName, String link) {
+        String body = fill(smsRaw(t, lang, wording), values(firstName, clinicName, null, link));
+        return new Rendered(null, body.replace('\u00a0', ' ').replace('\u202f', ' '));
     }
 
-    public static Rendered email(NotificationTemplate t, Language lang, String firstName, String clinicName,
-                                 String clinicPhone, String link) {
+    public static Rendered email(NotificationTemplate t, Language lang, MessageWording wording, String firstName,
+                                 String clinicName, String clinicPhone, String link) {
         Function<String, String> v = values(firstName, clinicName, clinicPhone, link);
-        String subject = fill(lang == Language.EN ? SUBJECT_EN.get(t) : SUBJECT_FR.get(t), v);
-        String body = fill(smsRaw(t, lang), v) + "\n\n" + fill(footerRaw(lang), v);
+        String subject = fill(subjectRaw(t, lang, wording), v);
+        String body = fill(emailLineRaw(t, lang, wording), v) + "\n\n" + fill(footerRaw(lang), v);
         return new Rendered(subject, body);
     }
 
@@ -101,14 +153,24 @@ public final class NotificationTemplates {
         return s;
     }
 
-    /** Every raw template string, for the no-PHI whitelist test. */
+    /** Every raw template string of both wordings, for the no-PHI whitelist test. */
     public static List<String> allRawTemplates() {
         List<String> all = new ArrayList<>();
+        for (MessageWording w : MessageWording.values()) {
+            all.addAll(allRawTemplates(w));
+        }
+        return all;
+    }
+
+    /** Every raw template string of one wording (SMS lines, e-mail lines, subjects, footers). */
+    public static List<String> allRawTemplates(MessageWording wording) {
+        List<String> all = new ArrayList<>();
         for (NotificationTemplate t : NotificationTemplate.values()) {
-            all.add(SMS_FR.get(t));
-            all.add(SMS_EN.get(t));
-            all.add(SUBJECT_FR.get(t));
-            all.add(SUBJECT_EN.get(t));
+            for (Language l : Language.values()) {
+                all.add(smsRaw(t, l, wording));
+                all.add(emailLineRaw(t, l, wording));
+                all.add(subjectRaw(t, l, wording));
+            }
         }
         all.add(FOOTER_FR);
         all.add(FOOTER_EN);
@@ -125,8 +187,26 @@ public final class NotificationTemplates {
         return out;
     }
 
-    private static String smsRaw(NotificationTemplate t, Language lang) {
+    private static String smsRaw(NotificationTemplate t, Language lang, MessageWording wording) {
+        if (wording == MessageWording.NEUTRAL) {
+            return lang == Language.EN ? SMS_EN_NEUTRAL.get(t) : SMS_FR_NEUTRAL.get(t);
+        }
         return lang == Language.EN ? SMS_EN.get(t) : SMS_FR.get(t);
+    }
+
+    /** First line of an e-mail: the SMS line, except French NEUTRAL which keeps accents and non-breaking spaces. */
+    private static String emailLineRaw(NotificationTemplate t, Language lang, MessageWording wording) {
+        if (wording == MessageWording.NEUTRAL && lang != Language.EN) {
+            return LINE_FR_NEUTRAL.get(t);
+        }
+        return smsRaw(t, lang, wording);
+    }
+
+    private static String subjectRaw(NotificationTemplate t, Language lang, MessageWording wording) {
+        if (wording == MessageWording.NEUTRAL) {
+            return lang == Language.EN ? SUBJECT_EN_NEUTRAL.get(t) : SUBJECT_FR_NEUTRAL.get(t);
+        }
+        return lang == Language.EN ? SUBJECT_EN.get(t) : SUBJECT_FR.get(t);
     }
 
     private static String footerRaw(Language lang) {

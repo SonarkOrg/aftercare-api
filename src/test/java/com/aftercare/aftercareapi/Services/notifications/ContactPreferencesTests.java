@@ -112,8 +112,7 @@ class ContactPreferencesTests extends IntegrationTest {
 
         // an unusable phone number
         settings(true, true);
-        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"555\",\"gender\":\"female\","
-                + "\"address\":{\"city\":\"Montreal\",\"state\":\"QC\",\"zip\":\"H2X 1Y4\"}}";
+        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"555\"}";
         assertEquals(200, call(put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON).content(body)).getResponse().getStatus());
         a = json(call(get("/api/patients/" + p + "/contact-preferences")));
         assertFalse(a.get("smsAvailable").asBoolean());
@@ -147,8 +146,7 @@ class ContactPreferencesTests extends IntegrationTest {
         jdbc.update("update notification_outbox set channel = 'SMS' where id = ?", smsRow);
         long auditBefore = auditCount(p, "CONTACT_PREFERENCES_UPDATED");
 
-        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"new@example.com\",\"phone\":\"514-555-0100\","
-                + "\"gender\":\"female\",\"address\":{\"city\":\"Montreal\",\"state\":\"QC\",\"zip\":\"H2X 1Y4\"}}";
+        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"new@example.com\",\"phone\":\"514-555-0100\"}";
         assertEquals(200, as(asRole(AccessRole.RECEPTION), put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON).content(body))
                 .getResponse().getStatus());
 

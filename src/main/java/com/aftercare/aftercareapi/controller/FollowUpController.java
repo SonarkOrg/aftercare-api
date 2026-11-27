@@ -6,6 +6,9 @@ import com.aftercare.aftercareapi.Models.Dto.FollowUpDTO;
 import com.aftercare.aftercareapi.Models.Dto.FollowUpWithCodeDTO;
 import com.aftercare.aftercareapi.Models.Dto.NotificationDTO;
 import com.aftercare.aftercareapi.Models.Dto.SendLinkRequest;
+import com.aftercare.aftercareapi.Enums.AuditAction;
+import com.aftercare.aftercareapi.Enums.AuditResource;
+import com.aftercare.aftercareapi.Services.AuditService;
 import com.aftercare.aftercareapi.Services.ActorResolver;
 import com.aftercare.aftercareapi.Services.CheckInService;
 import com.aftercare.aftercareapi.Services.notifications.NotificationService;
@@ -33,9 +36,11 @@ public class FollowUpController {
     private final CheckInService checkInService;
     private final NotificationService notifications;
     private final ActorResolver actors;
+    private final AuditService audit;
 
     public FollowUpController(FollowUpService followUpService, CheckInService checkInService,
-                              NotificationService notifications, ActorResolver actors) {
+                              NotificationService notifications, ActorResolver actors, AuditService audit) {
+        this.audit = audit;
         this.followUpService = followUpService;
         this.checkInService = checkInService;
         this.notifications = notifications;
@@ -50,8 +55,11 @@ public class FollowUpController {
     }
 
     @GetMapping("/api/patients/{patientId:\\d+}/follow-ups")
-    public List<FollowUpDTO> list(@PathVariable Long patientId) {
-        return followUpService.listForPatient(patientId);
+    public List<FollowUpDTO> list(@PathVariable Long patientId, @AuthenticationPrincipal Jwt jwt) {
+        List<FollowUpDTO> out = followUpService.listForPatient(patientId);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, patientId, AuditResource.FOLLOW_UP, null,
+                "section=follow-ups");
+        return out;
     }
 
     @PostMapping("/api/follow-ups/{id:\\d+}/access-code")
@@ -72,14 +80,21 @@ public class FollowUpController {
     }
 
     @GetMapping("/api/patients/{patientId:\\d+}/check-ins")
-    public List<CheckInDTO> checkIns(@PathVariable Long patientId) {
-        return checkInService.listForPatient(patientId);
+    public List<CheckInDTO> checkIns(@PathVariable Long patientId, @AuthenticationPrincipal Jwt jwt) {
+        List<CheckInDTO> out = checkInService.listForPatient(patientId);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, patientId, AuditResource.CHECK_IN, null,
+                "section=check-ins");
+        return out;
     }
 
     @GetMapping("/api/check-ins")
     public List<CheckInDTO> checkInRange(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return checkInService.listRange(from, to);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @AuthenticationPrincipal Jwt jwt) {
+        List<CheckInDTO> out = checkInService.listRange(from, to);
+        audit.recordListView(actors.from(jwt), AuditAction.PATIENT_LIST_VIEWED, AuditResource.CHECK_IN,
+                out.stream().map(CheckInDTO::patientId).toList(), "list=check-ins");
+        return out;
     }
 }

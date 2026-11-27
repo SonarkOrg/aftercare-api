@@ -43,7 +43,7 @@ class HealthCardTests extends DeskTestData {
     }
 
     private Map<String, Object> row(long id) {
-        return jdbc.queryForMap("select health_number_enc, health_number_masked, health_number_hash, health_number_set_source, health_number_set_by_sub, health_number_set_at, health_number_shared_reason, health_card_seen_at, health_card_seen_by_sub, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where id = ?", id);
+        return jdbc.queryForMap("select health_number_enc, health_number_hash, health_number_set_source, health_number_set_by_sub, health_number_set_at, health_number_shared_reason, health_card_seen_at, health_card_seen_by_sub, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where id = ?", id);
     }
 
     @Test
@@ -237,7 +237,6 @@ class HealthCardTests extends DeskTestData {
         assertEquals("2028-02", card.get("expiry").asText());
         Map<String, Object> row = row(id);
         assertNull(row.get("health_number_enc"));
-        assertNull(row.get("health_number_masked"));
         assertNull(row.get("health_number_hash"));
         assertNull(row.get("health_number_set_source"));
         assertNull(row.get("health_card_seen_at"));

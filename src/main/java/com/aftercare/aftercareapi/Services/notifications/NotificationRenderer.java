@@ -23,9 +23,9 @@ public class NotificationRenderer {
         String link = baseUrl + "/q/" + code;
         Language lang = row.getLanguage();
         if (row.getChannel() == NotificationChannel.EMAIL) {
-            return NotificationTemplates.email(row.getTemplate(), lang, patient.getFirstName(), clinic.getName(),
+            return NotificationTemplates.email(row.getTemplate(), lang, clinic.getMessageWording(), patient.getFirstName(), clinic.getName(),
                     clinic.getPhone(), link);
         }
-        return NotificationTemplates.sms(row.getTemplate(), lang, patient.getFirstName(), clinic.getName(), link);
+        return NotificationTemplates.sms(row.getTemplate(), lang, clinic.getMessageWording(), patient.getFirstName(), clinic.getName(), link);
     }
 }

@@ -16,8 +16,7 @@ class PatientFileControllerTests extends IntegrationTest {
 
     private static String patientBody(String last, String dob) {
         return """
-                {"firstName":"Test","lastName":"%s","email":"t@example.com","phone":"514-555-0100","gender":"female",
-                 "address":{"city":"Montreal","state":"QC","zip":"H2X 1Y4"}%s}""".formatted(last, dob == null ? "" : ",\"dateOfBirth\":\"" + dob + "\"");
+                {"firstName":"Test","lastName":"%s","email":"t@example.com","phone":"514-555-0100"%s}""".formatted(last, dob == null ? "" : ",\"dateOfBirth\":\"" + dob + "\"");
     }
 
     private MvcResult doPut(String url, String body) throws Exception {
@@ -36,7 +35,8 @@ class PatientFileControllerTests extends IntegrationTest {
         assertEquals("1980-05-05", json(r).get("dateOfBirth").asText());
         assertEquals("1980-05-05", json(call(get("/api/patients/" + id))).get("dateOfBirth").asText());
         assertEquals(200, doPut("/api/patients/" + id, patientBody("Renamed", "1980-05-05")).getResponse().getStatus());
-        List<Map<String, Object>> rows = auditRows(id);
+        // PRIV-A-02: the GET of the file is audited too (PATIENT_FILE_VIEWED); this test is about the update rows
+        List<Map<String, Object>> rows = auditRows(id).stream().filter(row -> !"PATIENT_FILE_VIEWED".equals(row.get("action"))).toList();
         assertEquals("source=form", rows.get(0).get("detail")); // registration is audited since phase 1B
         assertEquals("dateOfBirth", rows.get(1).get("detail"));
         assertEquals("lastName", rows.get(2).get("detail"));
@@ -58,16 +58,15 @@ class PatientFileControllerTests extends IntegrationTest {
         long id = newPatient();
         // a number unique to this test: the same number on two files is refused (HEALTH_NUMBER_IN_USE) since phase 1B
         String nam = uniqueNam();
-        String mask = "•••• •••• ••" + nam.substring(10);
-        assertTrue(json(call(get("/api/patients/" + id + "/medical"))).get("healthNumberMasked").isNull());
+        assertFalse(json(call(get("/api/patients/" + id + "/medical"))).get("healthNumberOnFile").asBoolean());
 
         MvcResult set = doPut("/api/patients/" + id + "/health-number", "{\"healthNumber\":\"" + nam.substring(0, 4).toLowerCase() + " " + nam.substring(4, 8) + "-" + nam.substring(8) + "\"}");
         assertEquals(200, set.getResponse().getStatus());
-        assertEquals(mask, json(set).get("healthNumberMasked").asText());
+        assertEquals("{\"healthNumberOnFile\":true}", set.getResponse().getContentAsString());
         String enc = jdbc.queryForObject("select health_number_enc from patients where id = ?", String.class, id);
         assertTrue(enc.startsWith("v1:"));
         assertFalse(enc.contains(nam));
-        assertEquals(mask, json(call(get("/api/patients/" + id + "/medical"))).get("healthNumberMasked").asText());
+        assertTrue(json(call(get("/api/patients/" + id + "/medical"))).get("healthNumberOnFile").asBoolean());
 
         MvcResult bad = doPut("/api/patients/" + id + "/health-number", "{\"healthNumber\":\"ZZZ9999\"}");
         assertEquals(400, bad.getResponse().getStatus());
@@ -122,7 +121,7 @@ class PatientFileControllerTests extends IntegrationTest {
         jdbc.update("update patients set health_card_expiry_year = 2028, health_card_expiry_month = 2, health_card_expiry_source = 'STAFF', "
                 + "health_card_seen_at = now(), health_card_seen_by_sub = 'x', health_number_shared_reason = 'OTHER' where id = ?", id);
         assertEquals(204, call(delete("/api/patients/" + id + "/health-number")).getResponse().getStatus());
-        java.util.Map<String, Object> cleared = jdbc.queryForMap("select health_number_enc, health_number_masked, health_number_hash, health_number_set_source, health_number_shared_reason, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source, health_card_seen_at, health_card_seen_by_sub from patients where id = ?", id);
+        java.util.Map<String, Object> cleared = jdbc.queryForMap("select health_number_enc, health_number_hash, health_number_set_source, health_number_shared_reason, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source, health_card_seen_at, health_card_seen_by_sub from patients where id = ?", id);
         for (var e : cleared.entrySet()) {
             assertNull(e.getValue(), e.getKey());
         }

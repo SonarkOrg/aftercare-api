@@ -91,13 +91,13 @@ class RedactionTests extends IntegrationTest {
     }
 
     @Test
-    void demographicsViewByReceptionIsAuditedButNotByClinicians() throws Exception {
+    void demographicsViewIsAuditedForEveryRole() throws Exception {
         long p = newPatient();
         assertEquals(200, as(asRole(AccessRole.NURSE), get("/api/patients/" + p)).getResponse().getStatus());
-        assertEquals(0, auditCount(p, "PATIENT_FILE_VIEWED"));
+        assertEquals(1, auditCount(p, "PATIENT_FILE_VIEWED"), "PRIV-A-02: clinicians are audited here too");
         assertEquals(200, as(asRole(AccessRole.RECEPTION), get("/api/patients/" + p)).getResponse().getStatus());
-        assertEquals(1, auditCount(p, "PATIENT_FILE_VIEWED"));
-        Map<String, Object> row = jdbc.queryForMap("select actor_sub, resource_type, resource_id, detail from audit_events where patient_id = ? and action = 'PATIENT_FILE_VIEWED'", p);
+        assertEquals(2, auditCount(p, "PATIENT_FILE_VIEWED"));
+        Map<String, Object> row = jdbc.queryForMap("select actor_sub, resource_type, resource_id, detail from audit_events where patient_id = ? and action = 'PATIENT_FILE_VIEWED' and actor_sub = ?", p, SUB_RECEPTION);
         assertEquals(SUB_RECEPTION, row.get("actor_sub"));
         assertEquals("PATIENT", row.get("resource_type"));
         assertEquals(p, ((Number) row.get("resource_id")).longValue());
@@ -122,10 +122,12 @@ class RedactionTests extends IntegrationTest {
         assertEquals("ENDPOINT", row.get("resource_type"));
         assertNull(row.get("resource_id"));
 
-        // NOT_STAFF is not audited
+        // NOT_STAFF is audited too (PRIV-A-02), with a detail that starts with NOT_STAFF and no role or name
         assertEquals(403, as(UNLINKED, get("/api/patients/" + p + "/medical")).getResponse().getStatus());
         assertEquals(403, as(staffAs(SUB_INACTIVE), get("/api/patients/" + p + "/medical")).getResponse().getStatus());
-        assertEquals(1, auditCount(p, "ACCESS_DENIED"));
+        assertEquals(3, auditCount(p, "ACCESS_DENIED"));
+        assertEquals(2L, jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'ACCESS_DENIED' "
+                + "and detail = 'NOT_STAFF GET /api/patients/*/medical' and actor_role is null and actor_name is null", Long.class, p));
 
         // endpoints without a patient in the path: patientId null
         long before = jdbc.queryForObject("select count(*) from audit_events where action = 'ACCESS_DENIED' and patient_id is null", Long.class);

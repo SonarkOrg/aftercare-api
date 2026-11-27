@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-40 (`docs/compliance/README.md`, `efvp-produit.md` §10, §9.3); risks R-60, R-61, R-62, R-63 |
 | Severity / gate | High / 1A (EFVP 1A = spec r3 phases **1A + 1B**) |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code (gate tests + one settings resource) |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged; PRIV-A-01 (no NAM mask) for check 10 |
@@ -111,3 +111,24 @@ tests listed above; web `W/app/components/settings/privacy-gates/*`, settings mo
 - **Privacy officer**: P1 and Q1 themselves (the product only records that they were taken and by whom).
 - **Owner**: the spec r3 default "Q1 = yes" is overridden in production by this gate; the local seed keeps it on.
 - Paging the reception patient list (PRIV-A-03) and the unaudited reads (PRIV-A-02) are separate tickets.
+
+## Wave-2 contract delivered (w2-contract, 2026-11-27)
+- DONE: V9 table `privacy_gates` (both rows OFF) + CHECK; `PrivacyGateKey`, `PrivacyGate`, `PrivacyGateRepository`, `PrivacyGates.isEnabled/all` (no cache, no write side), DTOs, **501 stubs** `GET /api/settings/privacy-gates` and `PUT /api/settings/privacy-gates/{gate}` in `PrivacyGateController` with their rows right after `PUT /api/settings/retention` (policy and matrix), `PRIVACY_GATE_CHANGED` / `SETTINGS`; web `PrivacyGate` model, `PrivacyGateService`, keys `settings.gates.*`, `fd.namCollectionOff`, `error.code.NAM_COLLECTION_OFF`, `FIELD_MESSAGE_KEYS` row for `decisionRef`.
+- NOT done on purpose: no behaviour yet. `StaffContextFilter` still gives `HEALTH_CARD_CAPTURE` to every role by `RolePermissions`, so the 1B suites and the matrix stay green; the A-40 package adds the gate effect there and in `MeController`, adjusts the tests that assume capture (AccessMatrix rows for `health-card` use ALL today), and makes `LocalDataSeeder` enable both gates.
+
+## Implemented (w2-po, 2026-11-27)
+- Where the gates bite: `PrivacyGates.enforced()` = deployed profile (dev, qa, staging, prod) or no environment profile or `aftercare.privacy-gates.enforce=true`. In `local` and `test` both gates read as open (the desk works as before; the test suite runs under `test`). Decision: the ticket's acceptance 8/9 assume a fresh DB bites, but the whole 1B suite and the local scripts need the desk to work with the migration defaults, so the gate tests run in a context with `aftercare.privacy-gates.enforce=true`. `LocalDataSeeder` also switches both rows on (`decisionRef = "local seed"`) so the settings card shows them as on locally.
+- Effects: `StaffContextFilter` and `MeController` use `PrivacyGates.permissions` (no `HEALTH_CARD_CAPTURE` for any role while Q1 is off); 409 `NAM_COLLECTION_OFF` ("Health numbers are not collected in this clinic") is thrown in the controllers, before any rate-limit token or lookup, for `PUT …/health-number`, `PUT …/health-card` (any body, including expiry/seen: the card endpoint records the card), `POST …/quick` and `POST …/search` carrying a `healthNumber`. Reveal, clear and `DELETE …/health-card` keep working. Order for reception with both gates off: the NAM paths answer 409 first (quick/search), the card endpoint answers 403 (no permission); both are mapped to fr-CA/en-CA text.
+- `GET/PUT /api/settings/privacy-gates` (list in enum order: P1 then Q1; PUT needs `decisionRef` to enable: non-blank, at most 200, not NAM-shaped on the raw text; stamps decided at/by name, audit `PRIVACY_GATE_CHANGED` detail `gate=X; on|off`, resource `SETTINGS`; turning off keeps the earlier reference as history; the decider's login is never returned; unknown gate = 404).
+- Per-request cache in a request attribute (cleared by a change); a missing row counts as off.
+- Web: card « Confidentialité » (`components/settings/privacy-gates`) in the Clinic tab of Settings (ADMIN-only page), label + « ✓ Activé » / « — Désactivé » (glyph is part of the dictionary text), reference field, « Activer » / « Désactiver », decided by/date, field error from `decisionRef`; desk: 409 NAM_COLLECTION_OFF on a card search or attach drops the number held in memory (Enter cannot resend it) and shows `fd.namCollectionOff`.
+- Tests run: `security/PrivacyGateTests` (6: acceptance 8, 9, validation, audit, order, 404, reveal/delete kept, both on), `Services/PrivacyGatesEnforcementTests` (5), `LocalProfileTests.theSeedSwitchesBothPrivacyGatesOn`, Karma `privacy-gates.component.spec`, arrivals spec (409 case), settings spec.
+- Acceptance 1 to 5 added in `security/DeskGateTests` (no NAM component in any desk DTO family, found by reflection on the class path; POST-only lookups with `no-store` on search, quick, health-card PUT/DELETE; request/reveal `toString` never prints a number; `aftercare.desk.card-lookups-per-hour` is 120 in the main yml, read with `YamlPropertySourceLoader`) and `security/DeskBatchAuditSpyTests` (a 3-patient search = one `recordAccessBatch` call, 3 rows, no per-row `recordAccess`). Deviation from item 2: `GET /api/patients/search` is NOT 403 for every role (the rule `GET /api/patients/*` matches and the id-only handler answers a non-200), so the test pins "never 200"; the 121st-lookup 429 stays in 1B's tests. Items 6 and 7 are the existing 1B Karma specs (arrivals: box empty before the POST is answered; patients page and Arrivals no-match link with the NAM variants never reach the URL).
+- NOT run: acceptance 10 (live log and psql grep, the lead's step); no Playwright screenshots of the new card.
+
+## Review fixes (lead, 2026-11-27)
+
+- `aftercare.privacy-gates.enforce` may only FORCE enforcement on: `false` (or any non-boolean) fails startup in dev/qa/staging/prod or with no/many profiles, and changes nothing in local/test (`PrivacyGatesEnforcementTests.theOverrideCanOnlyForceEnforcementOn`).
+- `decisionRef` refuses only a structurally valid number (`HealthNumbers.containsValidHealthNumber`), so « Décision 2026-11-27 » is accepted.
+- A PUT that does not change the state is a no-op (no row, no audit, the reference of the opening decision is kept); an enable writes `gate=…; on; ref=<reference>` so the history survives off/on (`PrivacyGateTests.anHonestReferenceWithADateIsAcceptedAndASameStatePutIsANoOp`).
+- Web: the shown reference uses its own key with the colon in the dictionary (`settings.gates.refShown`).

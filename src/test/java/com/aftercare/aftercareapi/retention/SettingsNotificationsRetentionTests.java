@@ -15,7 +15,7 @@ class SettingsNotificationsRetentionTests extends IntegrationTest {
 
     private static final String NOTIF = """
             {"emailEnabled":true,"smsEnabled":true,"checkInReminderEnabled":true,"checkInReminderTime":"17:30",
-             "appointmentReminderEnabled":true,"appointmentReminderHours":72,"missedCheckInEnabled":false,"missedCheckInCutoff":"21:15"}""";
+             "appointmentReminderEnabled":true,"appointmentReminderHours":72,"missedCheckInEnabled":false,"missedCheckInCutoff":"21:15","messageWording":"NEUTRAL"}""";
 
     private MvcResult putNotifications(String body) throws Exception {
         return as(asRole(AccessRole.ADMIN), put("/api/settings/notifications").contentType(MediaType.APPLICATION_JSON).content(body));
@@ -163,10 +163,10 @@ class SettingsNotificationsRetentionTests extends IntegrationTest {
         JsonNode ret = json(as(asRole(AccessRole.ADMIN), get("/api/settings/retention")));
         assertEquals(84, ret.get("messageMonths").asInt());
         assertEquals(120, ret.get("auditMonths").asInt());
-        // the clinic DTO has not grown
+        // the clinic DTO grew only by the two PRIV-A-17 collection switches
         JsonNode c = json(as(asRole(AccessRole.NURSE), get("/api/settings/clinic")));
         assertEquals(java.util.List.of("name", "addressLine", "city", "province", "postalCode", "phone", "defaultLanguage",
-                "notifySeverities", "updatedAt", "updatedByName"), fieldNames(c));
+                "notifySeverities", "updatedAt", "updatedByName", "collectGender", "collectAddress"), fieldNames(c));
     }
 
     private static java.util.List<String> fieldNames(JsonNode n) {

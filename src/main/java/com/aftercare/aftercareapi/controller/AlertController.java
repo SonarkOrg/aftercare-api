@@ -3,6 +3,10 @@ package com.aftercare.aftercareapi.controller;
 import com.aftercare.aftercareapi.Enums.AlertStatus;
 import com.aftercare.aftercareapi.Models.Dto.AlertDTO;
 import com.aftercare.aftercareapi.Models.Dto.ResolveAlertRequest;
+import com.aftercare.aftercareapi.Enums.AuditAction;
+import com.aftercare.aftercareapi.Enums.AuditResource;
+import com.aftercare.aftercareapi.Services.ActorResolver;
+import com.aftercare.aftercareapi.Services.AuditService;
 import com.aftercare.aftercareapi.Services.AlertService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -20,19 +24,29 @@ import java.util.List;
 public class AlertController {
 
     private final AlertService alertService;
+    private final AuditService audit;
+    private final ActorResolver actors;
 
-    public AlertController(AlertService alertService) {
+    public AlertController(AlertService alertService, AuditService audit, ActorResolver actors) {
         this.alertService = alertService;
+        this.audit = audit;
+        this.actors = actors;
     }
 
     @GetMapping("/api/alerts")
-    public List<AlertDTO> list(@RequestParam(name = "status", required = false) List<AlertStatus> status) {
-        return alertService.list(status);
+    public List<AlertDTO> list(@RequestParam(name = "status", required = false) List<AlertStatus> status,
+                               @AuthenticationPrincipal Jwt jwt) {
+        List<AlertDTO> out = alertService.list(status);
+        audit.recordListView(actors.from(jwt), AuditAction.PATIENT_LIST_VIEWED, AuditResource.ALERT,
+                out.stream().map(AlertDTO::patientId).toList(), "list=alerts");
+        return out;
     }
 
     @GetMapping("/api/patients/{patientId:\\d+}/alerts")
-    public List<AlertDTO> forPatient(@PathVariable Long patientId) {
-        return alertService.listForPatient(patientId);
+    public List<AlertDTO> forPatient(@PathVariable Long patientId, @AuthenticationPrincipal Jwt jwt) {
+        List<AlertDTO> out = alertService.listForPatient(patientId);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, patientId, AuditResource.ALERT, null, "section=alerts");
+        return out;
     }
 
     @PostMapping("/api/alerts/{id:\\d+}/acknowledge")

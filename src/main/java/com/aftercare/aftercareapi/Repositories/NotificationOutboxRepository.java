@@ -38,6 +38,36 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     int cancelPending(@Param("patientId") Long patientId, @Param("channel") NotificationChannel channel,
                       @Param("now") Instant now);
 
+    /** PRIV-A-06: cancels the PENDING link-carrying rows of one follow-up (their link was revoked). */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update NotificationOutbox n set n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.CANCELLED, "
+            + "n.lastError = com.aftercare.aftercareapi.Enums.NotificationError.LINK_UNAVAILABLE, n.updatedAt = :now, "
+            + "n.version = n.version + 1 where n.followUpId = :followUpId and n.template in :templates "
+            + "and n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.PENDING")
+    int cancelPendingForFollowUp(@Param("followUpId") Long followUpId, @Param("templates") Collection<NotificationTemplate> templates,
+                                 @Param("now") Instant now);
+
+    /** PRIV-A-06: same for one appointment. */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update NotificationOutbox n set n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.CANCELLED, "
+            + "n.lastError = com.aftercare.aftercareapi.Enums.NotificationError.LINK_UNAVAILABLE, n.updatedAt = :now, "
+            + "n.version = n.version + 1 where n.appointmentId = :appointmentId and n.template in :templates "
+            + "and n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.PENDING")
+    int cancelPendingForAppointment(@Param("appointmentId") Long appointmentId, @Param("templates") Collection<NotificationTemplate> templates,
+                                    @Param("now") Instant now);
+
+    /** PRIV-A-06: every PENDING link-carrying row of a patient (revoke-all). */
+    @Transactional
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query("update NotificationOutbox n set n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.CANCELLED, "
+            + "n.lastError = com.aftercare.aftercareapi.Enums.NotificationError.LINK_UNAVAILABLE, n.updatedAt = :now, "
+            + "n.version = n.version + 1 where n.patientId = :patientId and n.template in :templates "
+            + "and n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.PENDING")
+    int cancelPendingLinksForPatient(@Param("patientId") Long patientId, @Param("templates") Collection<NotificationTemplate> templates,
+                                     @Param("now") Instant now);
+
     Slice<NotificationOutbox> findByPatientIdOrderByCreatedAtDescIdDesc(Long patientId, Pageable pageable);
 
     Slice<NotificationOutbox> findByPatientIdAndTemplateInOrderByCreatedAtDescIdDesc(Long patientId,

@@ -23,10 +23,12 @@ public class PatientFileController {
     private final ActorResolver actors;
     private final AuditService audit;
     private final DeskProbes probes;
+    private final PrivacyGates gates;
 
     public PatientFileController(PatientService patientService, PatientFileService file, PatientContactService contacts,
-                                 ActorResolver actors, AuditService audit, DeskProbes probes) {
+                                 ActorResolver actors, AuditService audit, DeskProbes probes, PrivacyGates gates) {
         this.probes = probes;
+        this.gates = gates;
         this.patientService = patientService;
         this.file = file;
         this.contacts = contacts;
@@ -53,6 +55,7 @@ public class PatientFileController {
     @PutMapping("/api/patients/{id:\\d+}/health-number")
     public ResponseEntity<?> setHealthNumber(@PathVariable Long id, @RequestBody HealthNumberRequest body,
                                              @AuthenticationPrincipal Jwt jwt) {
+        gates.requireNamCollection(); // decision P1 (PRIV-A-40): 409 NAM_COLLECTION_OFF before any comparison
         Actor actor = actors.from(jwt);
         if (DeskProbes.validNumber(body == null ? null : body.healthNumber()) != null) {
             // the 409 HEALTH_NUMBER_IN_USE names the files holding the number: a card lookup
@@ -160,8 +163,11 @@ public class PatientFileController {
     // ---- emergency contacts
 
     @GetMapping("/api/patients/{id:\\d+}/emergency-contacts")
-    public List<EmergencyContactDTO> listContacts(@PathVariable Long id) {
-        return contacts.listContacts(id);
+    public List<EmergencyContactDTO> listContacts(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        List<EmergencyContactDTO> out = contacts.listContacts(id);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, id, AuditResource.EMERGENCY_CONTACT, null,
+                "section=emergency-contacts");
+        return out;
     }
 
     @PostMapping("/api/patients/{id:\\d+}/emergency-contacts")
@@ -185,8 +191,10 @@ public class PatientFileController {
     // ---- care team
 
     @GetMapping("/api/patients/{id:\\d+}/care-team")
-    public List<CareTeamMemberDTO> careTeam(@PathVariable Long id) {
-        return contacts.listCareTeam(id);
+    public List<CareTeamMemberDTO> careTeam(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        List<CareTeamMemberDTO> out = contacts.listCareTeam(id);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, id, AuditResource.CARE_TEAM, null, "section=care-team");
+        return out;
     }
 
     @PostMapping("/api/patients/{id:\\d+}/care-team")

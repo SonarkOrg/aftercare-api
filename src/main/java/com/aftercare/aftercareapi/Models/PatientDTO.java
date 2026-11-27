@@ -44,15 +44,4 @@ public class PatientDTO {
     /** Output only (desk consent, spec 5.6): ignored on input and by the mapper; changed only through contact-consent / contact-preferences. */
     @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     private ContactConsent contactConsent;
-
-    //TODO Move to utilityClass
-    public void convertGender(String gender){
-        if(gender.equalsIgnoreCase("m")){
-            this.gender = "male";
-        }
-
-        if(gender.equalsIgnoreCase("f")){
-            this.gender = "female";
-        }
-    }
 }

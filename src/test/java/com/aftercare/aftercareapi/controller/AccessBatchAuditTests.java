@@ -66,7 +66,6 @@ class AccessBatchAuditTests extends IntegrationTest {
         assertFalse(d.possibleDuplicate());
 
         Patient withCard = Patient.builder().id(2L).firstName("Zzz-Test").lastName("Card").healthNumberEnc("v1:x")
-                .healthNumberMasked("•••• •••• •12")
                 .healthCardExpiryYear(2026).healthCardExpiryMonth(10).healthCardExpirySource("STAFF").build();
         DeskPatientDTO e = DeskPatients.toDto(withCard, today, true);
         assertTrue(e.card().onFile());

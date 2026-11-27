@@ -173,10 +173,9 @@ public class HealthCardService {
 
     // ---- shared writers
 
-    /** Writes enc (AAD = patient id), the shortened mask, the blind index and the set fields. The row must exist. */
+    /** Writes enc (AAD = patient id), the blind index and the set fields. The row must exist. */
     void storeNumber(Patient p, String normalized, String source, SharedCardReason sharedReason, Actor actor, Instant now) {
         p.setHealthNumberEnc(crypto.encrypt(normalized, p.getId()));
-        p.setHealthNumberMasked(HealthNumbers.mask(normalized));
         p.setHealthNumberHash(crypto.blindIndex(normalized));
         p.setHealthNumberSharedReason(sharedReason);
         p.setHealthNumberSetAt(now);
@@ -187,7 +186,6 @@ public class HealthCardService {
     /** Clears the number columns and the set fields (not the expiry, not the seen stamps). */
     static void clearNumber(Patient p) {
         p.setHealthNumberEnc(null);
-        p.setHealthNumberMasked(null);
         p.setHealthNumberHash(null);
         p.setHealthNumberSharedReason(null);
         p.setHealthNumberSetAt(null);

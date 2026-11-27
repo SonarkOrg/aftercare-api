@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-06 (`docs/compliance/README.md`, `efvp-produit.md` §10); risks R-03, R-04, R-16 |
 | Severity / gate | High / Prod |
-| Status | todo |
+| Status | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | Type | code + ops-doc |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged (`AccessPolicy`, `AppointmentService`, README owned by 1B packages). Part (d) link scope is PRIV-A-44. |
@@ -108,3 +108,17 @@ Overlap with 1B (§11.7): **yes** — `AppointmentController.java`, `Appointment
 - What a link opens (thread scope): PRIV-A-44.
 - Patient-side « ce n'est pas moi » report button: not in this ticket.
 - [PO] Whether a revoked-link event must be entered as a confidentiality incident (art. 108): procedure, not code.
+
+## Wave-2 contract delivered (w2-contract, 2026-11-27)
+- DONE: three routes with their rows in `AccessPolicy.RULES` and `AccessMatrix.ROWS` at the same index, as **501 stubs** in the new `AccessLinkController` (put the logic there or move it, keep the paths); `RevokedLinksDTO`; `AuditAction.ACCESS_LINK_REVOKED`, `AuditResource.ACCESS_LINK`, `ActivityKind.ACCESS_LINK_REVOKED` (filed under timeline category FOLLOW_UP: no new category) and both CHECKs in V9; `patient_access_links.revoked_at` already existed so there is no column; web `AccessLinkService`, `RevokedLinks`, `ActivityKind` union, keys `accessLink.*`.
+- LEFT: the revocation logic, outbox cancellation, startup warning, ops doc, buttons, tests.
+
+## Implemented (w2-links, 2026-11-27)
+- Backend: `LinkRevocationService` (target lock, revoke, one `ACCESS_LINK_REVOKED`/`ACCESS_LINK` audit row per link with `scope=target|patient`, pending `FOLLOW_UP_LINK`/`CHECKIN_REMINDER`/`APPOINTMENT_LINK`/`APPOINTMENT_REMINDER` rows of the target (or of the patient) set to CANCELLED with `LINK_UNAVAILABLE`, one timeline row when n > 0), the three `AccessLinkController` routes (501 stubs replaced), outbox cancel queries, `ActivityTexts.accessLinkRevoked`, `AccessLogStartupCheck`, `docs/deployment/access-log-redaction.md`, README lines. Tests: `LinkRevocationTests` (5), `AccessLogStartupCheckTests` (3), `ActivityFrenchTextsTests` (the A-06 exclusion removed).
+- Web: « Révoquer le lien » on the appointment detail, the day board row (open appointment with a questionnaire) and the patient-file follow-up card; « Révoquer tous les liens du patient » in the Contacts tab (inline confirm); window.confirm elsewhere, as the existing « Nouveau lien »; send-link shows `accessLink.revokedNoReissue` to a role without CLINICAL_READ on LINK_UNAVAILABLE.
+- Deviations: the nginx snippet could not be executed here (no nginx); the doc's shell test runs the equivalent sed expression. Walk-ins (no questionnaire) get no revoke button. The startup check treats a missing/`common`/`combined` pattern as path-recording and refuses only in dev/qa/staging/prod (`test` and `local` warn).
+
+## Review fixes (lead, 2026-11-27)
+
+- `AccessLogStartupCheck` also treats `%{Referer}i` (any case) as path-recording: with web and API on one origin the Referer carries `/q/{code}`.
+- Decision (lead, review nit): the patient-wide `POST /api/patients/{id}/access-links/revoke` stays `PATIENT_WRITE` (reception included) and still revokes follow-up links. Revocation only removes access (it is the desk's kill switch when a phone or mailbox is lost), it never reveals clinical data, and a clinician reissues the follow-up link (CLINICAL_WRITE). The per-follow-up revoke stays CLINICAL_WRITE. Privacy officer may revisit.

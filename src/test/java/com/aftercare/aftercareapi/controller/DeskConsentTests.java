@@ -85,8 +85,7 @@ class DeskConsentTests extends IntegrationTest {
         long p = newPatient();
         assertEquals(200, putConsent(p, "{\"contactConsent\":\"GRANTED\"}", AccessRole.RECEPTION).getResponse().getStatus());
         // a contact change resets the consent to UNKNOWN (stamped system:contact-change)
-        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"zz-changed@example.com\",\"phone\":\"514-555-0100\","
-                + "\"gender\":\"female\",\"address\":{\"city\":\"Montreal\",\"state\":\"QC\",\"zip\":\"H2X 1Y4\"}}";
+        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"zz-changed@example.com\",\"phone\":\"514-555-0100\"}";
         MvcResult upd = as(asRole(AccessRole.RECEPTION), put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON).content(body));
         assertEquals(200, upd.getResponse().getStatus(), upd.getResponse().getContentAsString());
         assertEquals("UNKNOWN", prefs(p).get("contactConsent").asText());

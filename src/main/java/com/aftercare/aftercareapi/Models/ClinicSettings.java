@@ -79,6 +79,17 @@ public class ClinicSettings {
     private String retentionUpdatedBySub;
     @Column(length = 255)
     private String retentionUpdatedByName;
+
+    // ---- collection (PRIV-A-17): not collected unless the clinic documents why
+    @Column(nullable = false)
+    private boolean collectGender = false;
+    @Column(nullable = false)
+    private boolean collectAddress = false;
+
+    // ---- message wording (PRIV-A-17b)
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    private MessageWording messageWording = MessageWording.NEUTRAL;
     @Version
     private Long version;
 }

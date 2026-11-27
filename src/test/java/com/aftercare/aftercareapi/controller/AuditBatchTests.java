@@ -140,4 +140,40 @@ class AuditBatchTests extends IntegrationTest {
         java.time.Instant at = instant(jdbc.queryForObject("select scheduled_at from appointments where id = ?", Object.class, id));
         assertEquals(java.time.LocalDate.now(clock).atTime(9, 30), java.time.LocalDateTime.ofInstant(at, clock.getZone()));
     }
+
+    @Test
+    void theGeneralisedListViewWritesItsOwnActionAndResourceAndDeduplicatesPerKind() throws Exception {
+        long p = newPatient();
+        Actor actor = new Actor("test|batch-gen-" + uniqueSuffix(), "Batch Tester");
+        audit.recordListView(actor, AuditAction.PATIENT_LIST_VIEWED, AuditResource.PATIENT, List.of(p), "list=patients");
+        audit.recordListView(actor, AuditAction.PATIENT_LIST_VIEWED, AuditResource.PATIENT, List.of(p), "list=patients");
+        audit.recordListView(actor, AuditAction.PATIENT_LIST_VIEWED, AuditResource.ALERT, List.of(p), "list=alerts");
+        assertEquals(1L, jdbc.queryForObject("select count(*) from audit_events where actor_sub = ? and detail = 'list=patients'",
+                Long.class, actor.sub()));
+        Map<String, Object> row = jdbc.queryForMap("select action, resource_type, resource_id from audit_events where actor_sub = ? "
+                + "and detail = 'list=patients'", actor.sub());
+        assertEquals("PATIENT_LIST_VIEWED", row.get("action"));
+        assertEquals("PATIENT", row.get("resource_type"));
+        assertEquals(p, ((Number) row.get("resource_id")).longValue());
+        assertNull(jdbc.queryForObject("select resource_id from audit_events where actor_sub = ? and detail = 'list=alerts'",
+                Long.class, actor.sub()), "only a PATIENT row carries the patient as resource id");
+        // the old 3-argument form still writes APPOINTMENT_LIST_VIEWED
+        audit.recordListView(actor, List.of(p), "list=schedule");
+        assertEquals(1L, jdbc.queryForObject("select count(*) from audit_events where actor_sub = ? and action = 'APPOINTMENT_LIST_VIEWED'",
+                Long.class, actor.sub()));
+    }
+
+    @Test
+    void recordDailyWritesOncePerActorActionPatientDetailAndDay() throws Exception {
+        long p = newPatient();
+        Actor actor = new Actor("test|batch-daily-" + uniqueSuffix(), null);
+        audit.recordDaily(actor, AuditAction.MESSAGES_VIEWED, AuditResource.MESSAGE, p, "page=older");
+        audit.recordDaily(actor, AuditAction.MESSAGES_VIEWED, AuditResource.MESSAGE, p, "page=older");
+        audit.recordDaily(actor, AuditAction.AGGREGATE_VIEWED, AuditResource.REPORT, null, "aggregate=x");
+        audit.recordDaily(actor, AuditAction.AGGREGATE_VIEWED, AuditResource.REPORT, null, "aggregate=x");
+        assertEquals(2L, jdbc.queryForObject("select count(*) from audit_events where actor_sub = ?", Long.class, actor.sub()));
+        clock.plus(Duration.ofDays(1));
+        audit.recordDaily(actor, AuditAction.AGGREGATE_VIEWED, AuditResource.REPORT, null, "aggregate=x");
+        assertEquals(3L, jdbc.queryForObject("select count(*) from audit_events where actor_sub = ?", Long.class, actor.sub()));
+    }
 }

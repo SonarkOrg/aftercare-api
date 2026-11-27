@@ -114,7 +114,12 @@ class AppointmentAuditTests extends IntegrationTest {
         assertEquals(200, as(staffAs(sub), post("/api/appointments/" + id + "/access-code")).getResponse().getStatus());
         List<Map<String, Object>> rows = jdbc.queryForList("select resource_type, resource_id, detail, actor_role from audit_events "
                 + "where patient_id = ? and action = 'ACCESS_LINK_ISSUED'", p);
-        assertEquals(1, rows.size(), "creation is not audited, only the regeneration");
+        // PRIV-A-02: the creation issues a link too (source=create), then the regeneration
+        assertEquals(2, rows.size(), "creation (source=create) and regeneration");
+        List<Map<String, Object>> regen = rows.stream().filter(r -> "source=regenerate".equals(r.get("detail"))).toList();
+        assertEquals(1, regen.size());
+        assertEquals(1, rows.stream().filter(r -> "source=create".equals(r.get("detail"))).count());
+        rows = regen;
         assertEquals("APPOINTMENT", rows.get(0).get("resource_type"));
         assertEquals(id, ((Number) rows.get(0).get("resource_id")).longValue());
         assertEquals("source=regenerate", rows.get(0).get("detail"));
@@ -122,7 +127,7 @@ class AppointmentAuditTests extends IntegrationTest {
         // a refused regeneration writes nothing
         jdbc.update("update appointments set status = 'CANCELLED' where id = ?", id);
         assertEquals(409, as(staffAs(sub), post("/api/appointments/" + id + "/access-code")).getResponse().getStatus());
-        assertEquals(1, jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'ACCESS_LINK_ISSUED'", Long.class, p));
+        assertEquals(2, jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'ACCESS_LINK_ISSUED'", Long.class, p));
         assertEquals(404, as(staffAs(sub), MockMvcRequestBuilders.post("/api/appointments/999999/access-code")).getResponse().getStatus());
     }
 }

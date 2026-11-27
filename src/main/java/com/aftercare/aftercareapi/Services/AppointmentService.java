@@ -151,6 +151,11 @@ public class AppointmentService {
                 .updatedAt(now)
                 .build());
         String code = accessLinkService.issueForAppointment(a, actor);
+        // PRIV-A-02: the create and the link it issues, in this transaction
+        Actor who = new Actor(actor, actors.nameForSub(actor));
+        audit.recordChange(who, AuditAction.APPOINTMENT_CREATED, patient.getId(), AuditResource.APPOINTMENT, a.getId(), null);
+        audit.recordChange(who, AuditAction.ACCESS_LINK_ISSUED, patient.getId(), AuditResource.APPOINTMENT, a.getId(),
+                "source=create");
         recordStaff(a, ActivityKind.APPOINTMENT_CREATED, now, actor,
                 Texts.humanize(a.getType()) + " scheduled for " + DATE_TIME.format(toLocal(scheduled)),
                 ActivityTexts.appointmentCreated(a.getType(), DATE_TIME.format(toLocal(scheduled))));
@@ -263,6 +268,14 @@ public class AppointmentService {
         if ((typeChanged || specialtyChanged) && !hasIntake) {
             a.setQuestionnaire(pick(req.type(), req.specialty()));
         }
+        // field NAMES only, never values
+        java.util.List<String> changedFields = new java.util.ArrayList<>();
+        if (typeChanged) changedFields.add("type");
+        if (specialtyChanged) changedFields.add("specialty");
+        if (moved) changedFields.add("scheduledAt");
+        if (!java.util.Objects.equals(req.durationMinutes(), a.getDurationMinutes())) changedFields.add("durationMinutes");
+        if (!java.util.Objects.equals(blankToNull(req.location()), a.getLocation())) changedFields.add("location");
+        if (!java.util.Objects.equals(blankToNull(req.clinician()), a.getClinician())) changedFields.add("clinician");
         a.setType(req.type());
         a.setSpecialty(req.specialty());
         a.setScheduledAt(scheduled);
@@ -271,6 +284,8 @@ public class AppointmentService {
         a.setClinician(blankToNull(req.clinician()));
         a.setUpdatedAt(now);
         appointmentRepository.saveAndFlush(a);
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.APPOINTMENT_UPDATED, a.getPatient().getId(),
+                AuditResource.APPOINTMENT, a.getId(), changedFields.isEmpty() ? null : "fields=" + String.join(",", changedFields));
         if (moved) {
             recordStaff(a, ActivityKind.APPOINTMENT_RESCHEDULED, now, actor,
                     Texts.humanize(a.getType()) + " moved to " + DATE_TIME.format(toLocal(scheduled)),
@@ -289,6 +304,8 @@ public class AppointmentService {
             // the patient is at the clinic: deleting would drop them from the arrivals list with no trace but the log
             throw ApiException.invalidState("Undo the arrival before deleting the appointment");
         }
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.APPOINTMENT_DELETED, a.getPatient().getId(),
+                AuditResource.APPOINTMENT, a.getId(), null);
         removeAppointment(a, actor);
     }
 
@@ -471,6 +488,8 @@ public class AppointmentService {
         a.setStatus(target);
         a.setUpdatedAt(now);
         appointmentRepository.saveAndFlush(a);
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.APPOINTMENT_STATUS_CHANGED,
+                a.getPatient().getId(), AuditResource.APPOINTMENT, a.getId(), "to=" + target.name());
         recordStatusChange(a, old, now, actor);
         return single(a, now);
     }

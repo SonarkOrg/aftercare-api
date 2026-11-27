@@ -17,6 +17,7 @@ import com.aftercare.aftercareapi.Services.DeskProbes;
 import com.aftercare.aftercareapi.Services.HealthCardService;
 import com.aftercare.aftercareapi.Services.PatientDeskService;
 import com.aftercare.aftercareapi.Services.PatientSearchService;
+import com.aftercare.aftercareapi.Services.PrivacyGates;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -47,9 +48,11 @@ public class PatientDeskController {
     private final AuditService audit;
     private final ActorResolver actors;
     private final DeskProbes probes;
+    private final PrivacyGates gates;
 
     public PatientDeskController(PatientSearchService search, PatientDeskService desk, HealthCardService cards,
-                                 DeskLimiter limiter, AuditService audit, ActorResolver actors, DeskProbes probes) {
+                                 DeskLimiter limiter, AuditService audit, ActorResolver actors, DeskProbes probes, PrivacyGates gates) {
+        this.gates = gates;
         this.search = search;
         this.desk = desk;
         this.cards = cards;
@@ -61,6 +64,9 @@ public class PatientDeskController {
 
     @PostMapping("/api/patients/search")
     public ResponseEntity<?> search(@RequestBody(required = false) PatientSearchRequest body, @AuthenticationPrincipal Jwt jwt) {
+        if (body != null && body.healthNumber() != null && !body.healthNumber().isBlank()) {
+            gates.requireNamCollection(); // decision P1 (PRIV-A-40)
+        }
         Actor actor = actors.from(jwt);
         PatientSearchService.Query q = search.parse(body); // 400 / 403 before a token is spent
         String kind = q.card() ? DeskLimiter.KIND_CARD : DeskLimiter.KIND_NAME;
@@ -81,6 +87,9 @@ public class PatientDeskController {
 
     @PostMapping("/api/patients/quick")
     public ResponseEntity<?> quick(@RequestBody(required = false) QuickPatientRequest body, @AuthenticationPrincipal Jwt jwt) {
+        if (body != null && body.healthNumber() != null && !body.healthNumber().isBlank()) {
+            gates.requireNamCollection(); // decision P1 (PRIV-A-40)
+        }
         Actor actor = actors.from(jwt);
         // quick create compares a number (always) and a name + birth date (unless confirmed) with the stored files: a search
         if (body != null && DeskProbes.validNumber(body.healthNumber()) != null) {
@@ -97,6 +106,7 @@ public class PatientDeskController {
     @PutMapping("/api/patients/{id:\\d+}/health-card")
     public ResponseEntity<?> putCard(@PathVariable Long id, @RequestBody(required = false) HealthCardRequest body,
                                      @AuthenticationPrincipal Jwt jwt) {
+        gates.requireNamCollection(); // decision P1 (PRIV-A-40): the card endpoint records the card, so it is a collection
         Actor actor = actors.from(jwt);
         String nam = body == null ? null : DeskProbes.validNumber(body.healthNumber());
         if (nam != null) {

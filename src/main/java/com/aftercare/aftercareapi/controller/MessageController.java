@@ -27,21 +27,30 @@ public class MessageController {
     }
 
     @GetMapping("/api/messages/inbox")
-    public List<ConversationDTO> inbox() {
-        return messages.inbox();
+    public List<ConversationDTO> inbox(@AuthenticationPrincipal Jwt jwt) {
+        List<ConversationDTO> out = messages.inbox();
+        audit.recordListView(actors.from(jwt), AuditAction.PATIENT_LIST_VIEWED, AuditResource.MESSAGE,
+                out.stream().map(ConversationDTO::patientId).toList(), "list=inbox");
+        return out;
     }
 
     @GetMapping("/api/messages/unread-count")
-    public UnreadCountDTO unreadCount() {
-        return messages.unreadCount();
+    public UnreadCountDTO unreadCount(@AuthenticationPrincipal Jwt jwt) {
+        UnreadCountDTO out = messages.unreadCount();
+        // no patient identity: one aggregate row per actor per day (a 30 s poll must not bury real reads)
+        audit.recordDaily(actors.from(jwt), AuditAction.AGGREGATE_VIEWED, AuditResource.MESSAGE, null, "aggregate=unread-count");
+        return out;
     }
 
     @GetMapping("/api/patients/{id:\\d+}/messages")
     public ThreadDTO thread(@PathVariable Long id, @RequestParam(required = false) Long before,
                             @RequestParam(defaultValue = "50") int limit, @AuthenticationPrincipal Jwt jwt) {
         ThreadDTO result = messages.thread(id, before, limit);
+        // PRIV-A-02: every page. The first page is a row per call; any older page (any cursor) once per actor/patient/day.
         if (before == null) {
-            audit.recordAccess(actors.from(jwt), AuditAction.MESSAGES_VIEWED, id, AuditResource.MESSAGE, null, null);
+            audit.recordAccess(actors.from(jwt), AuditAction.MESSAGES_VIEWED, id, AuditResource.MESSAGE, null, "page=first");
+        } else {
+            audit.recordDaily(actors.from(jwt), AuditAction.MESSAGES_VIEWED, AuditResource.MESSAGE, id, "page=older");
         }
         return result;
     }

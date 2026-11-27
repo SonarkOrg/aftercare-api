@@ -20,11 +20,13 @@ public class NoteController {
     private final ActivityService activity;
     private final NoteService notes;
     private final ActorResolver actors;
+    private final AuditService audit;
 
-    public NoteController(ActivityService activity, NoteService notes, ActorResolver actors) {
+    public NoteController(ActivityService activity, NoteService notes, ActorResolver actors, AuditService audit) {
         this.activity = activity;
         this.notes = notes;
         this.actors = actors;
+        this.audit = audit;
     }
 
     @GetMapping("/api/patients/{id:\\d+}/timeline")
@@ -34,7 +36,9 @@ public class NoteController {
                                                   @RequestParam(defaultValue = "30") int size,
                                                   @AuthenticationPrincipal Jwt jwt) {
         Paging.check(page, size);
-        return activity.timeline(id, category == null ? Set.of() : Set.copyOf(category), page, size, jwt.getSubject());
+        PageResponse<TimelineItemDTO> out = activity.timeline(id, category == null ? Set.of() : Set.copyOf(category), page, size, jwt.getSubject());
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, id, AuditResource.NOTE, null, "section=timeline");
+        return out;
     }
 
     @PostMapping("/api/patients/{id:\\d+}/notes")

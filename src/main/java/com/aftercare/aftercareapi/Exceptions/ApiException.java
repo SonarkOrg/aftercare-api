@@ -58,6 +58,11 @@ public class ApiException extends RuntimeException {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "Too many messages; try again later");
     }
 
+    /** Wave-2 contract stubs only: the route and its access rule exist, the logic is built by the owning ticket. */
+    public static ApiException notImplemented(String ticket) {
+        return new ApiException(HttpStatus.NOT_IMPLEMENTED, "NOT_IMPLEMENTED", "Not implemented yet (" + ticket + ")");
+    }
+
     public static ApiException invalidState(String message) {
         return conflict("INVALID_STATE", message);
     }

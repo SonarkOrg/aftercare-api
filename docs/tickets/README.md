@@ -22,12 +22,12 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 
 | ID | Ticket | Severity | Gate | Size | Batch | Status |
 |---|---|---|---|---|---|---|
-| A-01 | [Remove the stored NAM mask](PRIV-A-01-remove-nam-mask.md) | Critical | Prod | M | B1 | todo |
-| A-02 | [Audit every patient read](PRIV-A-02-audit-every-patient-read.md) | Critical | Prod | L | B1 | todo |
+| A-01 | [Remove the stored NAM mask](PRIV-A-01-remove-nam-mask.md) | Critical | Prod | M | B1 | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| A-02 | [Audit every patient read](PRIV-A-02-audit-every-patient-read.md) | Critical | Prod | L | B1 | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | A-03 | [Page and minimise the patient list](PRIV-A-03-page-and-minimise-patient-list.md) | High | Prod | L | B2 | todo |
 | A-04 | [Idle logout, MFA, short tokens](PRIV-A-04-staff-session-idle-logout-and-mfa.md) | Critical | Prod | L | B2/B3 | todo |
 | A-05 | [Staff rate limits and volume signals](PRIV-A-05-staff-rate-limits-and-volume-signals.md) | High | Prod | M | B2 | todo |
-| A-06 | [Link revocation and log redaction](PRIV-A-06-link-revocation-and-log-redaction.md) | High | Prod | M | B1 | todo |
+| A-06 | [Link revocation and log redaction](PRIV-A-06-link-revocation-and-log-redaction.md) | High | Prod | M | B1 | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | A-07 | [Art. 7 access restrictions](PRIV-A-07-art-7-access-restrictions.md) | Critical | Prod | L | B2 | todo |
 | A-08 | [Deployment baseline](PRIV-A-08-deployment-baseline.md) | Critical | Prod | L | B1 code / B3 | todo |
 | A-09 | [PHI key management](PRIV-A-09-phi-key-management.md) | High | Prod | L | B2 | todo |
@@ -38,14 +38,14 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-14 | [Art. 77 contract template](PRIV-A-14-art77-contract-template.md) | Critical | Prod | M | B3 vendor | todo |
 | A-15 | [Tamper-evident audit log](PRIV-A-15-tamper-evident-audit-log.md) | High | Prod | L | B3 | todo |
 | A-16 | [Upload malware scanning](PRIV-A-16-upload-malware-scanning.md) | Medium | Prod | M | B2 | todo |
-| A-17 | [Optional patient fields](PRIV-A-17-optional-patient-fields.md) | Critical | Prod | M | B1 | todo |
-| A-17b | [Neutral message wording](PRIV-A-17b-neutral-message-wording.md) | Medium | Prod | S-M | B1 | todo |
+| A-17 | [Optional patient fields](PRIV-A-17-optional-patient-fields.md) | Critical | Prod | M | B1 | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
+| A-17b | [Neutral message wording](PRIV-A-17b-neutral-message-wording.md) | Medium | Prod | S-M | B1 | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | A-18 | [Web security headers](PRIV-A-18-web-security-headers.md) | Medium | Prod | M | B2 | todo |
 | A-19 | [Dev auth guard hardening](PRIV-A-19-dev-auth-guard-hardening.md) | Medium | Prod | S | B1 | done (api 47fe83c, web a032fc2) |
 | A-20 | [Inbound SMS and bounces](PRIV-A-20-inbound-sms-and-bounces.md) | Medium | Prod | L | B2 | todo |
 | A-21 | [Rate-limit deployment checks](PRIV-A-21-rate-limit-deployment-checks.md) | Low | 1B(EFVP) | S | B1 | done (api 47fe83c, web a032fc2) |
 | A-22 | [Role label on patient link](PRIV-A-22-hide-staff-names-on-patient-link.md) | Low | 1B(EFVP) | S | B1 | done (api 47fe83c, web a032fc2) |
-| A-23 | [Privacy officer audit access](PRIV-A-23-privacy-officer-audit-grant.md) | High | Prod | M | B1 | todo |
+| A-23 | [Privacy officer audit access](PRIV-A-23-privacy-officer-audit-grant.md) | High | Prod | M | B1 | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | A-24 | [Annual access review report](PRIV-A-24-annual-access-review-report.md) | Medium | Prod | M | B2 | todo |
 | A-25 | [Art. 265 communications register](PRIV-A-25-art-265-communications-register.md) | Critical | Prod | M | B2 | todo |
 | A-26 | [Minors 14-17 contact holder](PRIV-A-26-minors-contact-holder.md) | High | Prod | L | B2 | todo |
@@ -55,7 +55,7 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-30 | [Vendor privacy governance](PRIV-A-30-vendor-privacy-governance.md) | High | Prod | S/M | B3 vendor | todo |
 | A-31 | [Certification Bureau question](PRIV-A-31-certification-bureau-question.md) | Medium | Prod | S | B3 vendor | todo |
 | A-32 | [DRI art. 97 rules](PRIV-A-32-dri-art97-rules.md) | Medium | Prod | S/M | B2 | todo |
-| A-40 | [Gate: desk phases](PRIV-A-40-gate-desk-phases.md) | High | 1A(EFVP) | M | B1 | todo |
+| A-40 | [Gate: desk phases](PRIV-A-40-gate-desk-phases.md) | High | 1A(EFVP) | M | B1 | implemented and lead-verified 2026-11-27 (review fixes applied, full gate green), awaiting commit |
 | A-41 | [Gate: pre-visit](PRIV-A-41-gate-previsit.md) | High | 1B(EFVP) | M | B2 | todo |
 | A-42 | [Gate: portal](PRIV-A-42-gate-portal.md) | Critical | 2 | M | B3 | todo |
 | A-43 | [Gate: delegation](PRIV-A-43-gate-delegation.md) | Critical | 3 | S/M | B3 | todo |

@@ -6,7 +6,7 @@ import com.aftercare.aftercareapi.Enums.StaffRole;
 
 /** The active staff member behind the current request. Request attribute {@value #ATTRIBUTE}. */
 public record StaffPrincipal(long staffId, String sub, String displayName, String email, StaffRole role,
-                             AccessRole accessRole, Language uiLanguage) {
+                             AccessRole accessRole, Language uiLanguage, boolean privacyOfficer) {
 
     public static final String ATTRIBUTE = "aftercare.staff";
 

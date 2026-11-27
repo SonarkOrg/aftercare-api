@@ -61,6 +61,8 @@ public class PublicMessageService {
         MessageService.checkWindow(before, limit);
         Long patientId = patientId(link);
         MessageService.Window w = staffMessages.window(patientId, before, limit);
+        // PRIV-A-02: every page of the thread, throttled per link like the open
+        audit.recordLinkEvent(link.getId(), AuditAction.LINK_THREAD_VIEWED, patientId, AuditResource.MESSAGE, null, true);
         return new PublicThreadDTO(settings.clinicName(), settings.clinicPhone(),
                 w.items().stream().map(this::toDto).toList(), w.hasMore(), messages.countUnreadByPatient(patientId));
     }

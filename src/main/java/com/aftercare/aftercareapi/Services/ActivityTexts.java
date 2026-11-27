@@ -60,6 +60,10 @@ public final class ActivityTexts {
         return "Suivi postopératoire commencé\u00a0: " + specialty(specialty) + " (" + days + (days == 1 ? " jour)" : " jours)");
     }
 
+    public static String accessLinkRevoked() {
+        return "Lien du patient révoqué";
+    }
+
     public static String followUpClosed() {
         return "Suivi postopératoire terminé";
     }

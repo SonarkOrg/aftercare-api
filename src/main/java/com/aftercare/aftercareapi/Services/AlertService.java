@@ -38,10 +38,13 @@ public class AlertService {
     private final QuestionnaireRegistry registry;
     private final ActivityService activity;
     private final ActorResolver actors;
+    private final AuditService audit;
     private final Clock clock;
 
     public AlertService(AlertRepository alertRepository, PatientRepository patientRepository,
-                        QuestionnaireRegistry registry, ActivityService activity, ActorResolver actors, Clock clock) {
+                        QuestionnaireRegistry registry, ActivityService activity, ActorResolver actors, AuditService audit,
+                        Clock clock) {
+        this.audit = audit;
         this.alertRepository = alertRepository;
         this.patientRepository = patientRepository;
         this.registry = registry;
@@ -107,6 +110,8 @@ public class AlertService {
         a.setAcknowledgedAt(Instant.now(clock));
         a.setAcknowledgedBy(actor);
         alertRepository.saveAndFlush(a);
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.ALERT_ACKNOWLEDGED, a.getPatient().getId(),
+                AuditResource.ALERT, a.getId(), null);
         recordStaff(a, ActivityKind.ALERT_ACKNOWLEDGED, "Alert acknowledged: ", ActivityTexts.alertAcknowledged(a.getMessageFr()), a.getAcknowledgedAt(), actor);
         return toDto(a);
     }
@@ -126,6 +131,8 @@ public class AlertService {
         a.setResolvedBy(actor);
         a.setResolutionNote(trimmed);
         alertRepository.saveAndFlush(a);
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.ALERT_RESOLVED, a.getPatient().getId(),
+                AuditResource.ALERT, a.getId(), null);
         recordStaff(a, ActivityKind.ALERT_RESOLVED, "Alert resolved: ", ActivityTexts.alertResolved(a.getMessageFr()), a.getResolvedAt(), actor);
         return toDto(a);
     }

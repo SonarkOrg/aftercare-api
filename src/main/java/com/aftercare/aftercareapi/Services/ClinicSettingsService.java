@@ -88,6 +88,11 @@ public class ClinicSettingsService {
         if (!Objects.equals(s.getPhone(), phone)) changed.add("phone");
         if (s.getDefaultLanguage() != r.defaultLanguage()) changed.add("defaultLanguage");
         if (s.isNotifyHigh() != high || s.isNotifyMedium() != medium) changed.add("notifySeverities");
+        // null = unchanged (older clients do not send the two collection switches)
+        boolean collectGender = r.collectGender() == null ? s.isCollectGender() : r.collectGender();
+        boolean collectAddress = r.collectAddress() == null ? s.isCollectAddress() : r.collectAddress();
+        if (s.isCollectGender() != collectGender) changed.add("collectGender");
+        if (s.isCollectAddress() != collectAddress) changed.add("collectAddress");
 
         s.setName(name);
         s.setAddressLine(address);
@@ -98,6 +103,8 @@ public class ClinicSettingsService {
         s.setDefaultLanguage(r.defaultLanguage());
         s.setNotifyHigh(high);
         s.setNotifyMedium(medium);
+        s.setCollectGender(collectGender);
+        s.setCollectAddress(collectAddress);
         s.setUpdatedAt(Instant.now(clock));
         s.setUpdatedBySub(actor.sub());
         s.setUpdatedByName(actor.name());
@@ -145,6 +152,7 @@ public class ClinicSettingsService {
         if (s.getAppointmentReminderHours() != hours) changed.add("appointmentReminderHours");
         if (s.isMissedCheckInEnabled() != r.missedCheckInEnabled()) changed.add("missedCheckInEnabled");
         if (!s.getMissedCheckInCutoff().equals(cutoff)) changed.add("missedCheckInCutoff");
+        if (s.getMessageWording() != r.messageWording()) changed.add("messageWording=" + s.getMessageWording() + "->" + r.messageWording());
         s.setEmailEnabled(r.emailEnabled());
         s.setSmsEnabled(r.smsEnabled());
         s.setCheckInReminderEnabled(r.checkInReminderEnabled());
@@ -153,6 +161,7 @@ public class ClinicSettingsService {
         s.setAppointmentReminderHours(hours);
         s.setMissedCheckInEnabled(r.missedCheckInEnabled());
         s.setMissedCheckInCutoff(cutoff);
+        s.setMessageWording(r.messageWording());
         s.setNotificationsUpdatedAt(Instant.now(clock));
         s.setNotificationsUpdatedBySub(actor.sub());
         s.setNotificationsUpdatedByName(actor.name());
@@ -178,7 +187,7 @@ public class ClinicSettingsService {
         return new NotificationSettingsDTO(s.isEmailEnabled(), s.isSmsEnabled(), email, sms, s.isCheckInReminderEnabled(),
                 s.getCheckInReminderTime(), s.isAppointmentReminderEnabled(), s.getAppointmentReminderHours(),
                 s.isMissedCheckInEnabled(), s.getMissedCheckInCutoff(), s.getNotificationsUpdatedAt(),
-                s.getNotificationsUpdatedByName());
+                s.getNotificationsUpdatedByName(), s.getMessageWording());
     }
 
     // ---- retention settings (ADMIN)
@@ -285,6 +294,7 @@ public class ClinicSettingsService {
         if (s.isNotifyHigh()) sev.add(AlertSeverity.HIGH);
         if (s.isNotifyMedium()) sev.add(AlertSeverity.MEDIUM);
         return new ClinicSettingsDTO(s.getName(), s.getAddressLine(), s.getCity(), s.getProvince(), s.getPostalCode(),
-                s.getPhone(), s.getDefaultLanguage(), sev, s.getUpdatedAt(), s.getUpdatedByName());
+                s.getPhone(), s.getDefaultLanguage(), sev, s.getUpdatedAt(), s.getUpdatedByName(),
+                s.isCollectGender(), s.isCollectAddress());
     }
 }

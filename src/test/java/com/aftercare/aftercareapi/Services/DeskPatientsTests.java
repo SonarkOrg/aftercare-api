@@ -50,7 +50,7 @@ class DeskPatientsTests {
     void copiesTheDeskFieldsAndNeverTheHealthNumber() {
         Patient p = base().dateOfBirth(LocalDate.of(1990, 1, 1)).contactConsent(ContactConsent.GRANTED)
                 .preferredChannel(NotificationChannel.SMS).preferredLanguage(Language.FR)
-                .healthNumberEnc("v1:SHOULD-NEVER-BE-READ").healthNumberMasked("•••• •••• ••12").build();
+                .healthNumberEnc("v1:SHOULD-NEVER-BE-READ").build();
         DeskPatientDTO dto = DeskPatients.toDto(p, LocalDate.of(2026, 11, 26));
         assertEquals(5L, dto.id());
         assertEquals("Test", dto.firstName());

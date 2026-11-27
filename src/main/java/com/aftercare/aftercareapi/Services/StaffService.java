@@ -59,8 +59,12 @@ public class StaffService {
         s.setCreatedAt(now);
         s.setCreatedBySub(actor.sub());
         apply(s, c, r, now, actor);
+        s.setPrivacyOfficer(Boolean.TRUE.equals(r.privacyOfficer()));
         s = repository.saveAndFlush(s);
         audit.recordChange(actor, AuditAction.STAFF_CREATED, null, AuditResource.STAFF, s.getId(), null);
+        if (s.isPrivacyOfficer()) {
+            audit.recordChange(actor, AuditAction.STAFF_ROLE_CHANGED, null, AuditResource.STAFF, s.getId(), "privacyOfficer=on");
+        }
         return toDto(s, true);
     }
 
@@ -76,17 +80,26 @@ public class StaffService {
         if (s.getRole() != r.role()) changed.add("role");
         if (oldRole != r.accessRole()) changed.add("accessRole");
         if (!Objects.equals(s.getAuth0Subject(), c.subject)) changed.add("auth0Subject");
+        // null keeps the stored value (a client that does not know the field must not clear the grant)
+        boolean oldOfficer = s.isPrivacyOfficer();
+        boolean newOfficer = r.privacyOfficer() == null ? oldOfficer : r.privacyOfficer();
+        if (oldOfficer != newOfficer) changed.add("privacyOfficer");
         if (oldRole == AccessRole.ADMIN && s.isActive()
                 && (r.accessRole() != AccessRole.ADMIN || !Objects.equals(s.getAuth0Subject(), c.subject))) {
             guardLastAdmin(s);
         }
         apply(s, c, r, Instant.now(clock), actor);
+        s.setPrivacyOfficer(newOfficer);
         s = repository.saveAndFlush(s);
         audit.recordChange(actor, AuditAction.STAFF_UPDATED, null, AuditResource.STAFF, id,
                 changed.isEmpty() ? null : String.join(",", changed));
         if (oldRole != r.accessRole()) {
             audit.recordChange(actor, AuditAction.STAFF_ROLE_CHANGED, null, AuditResource.STAFF, id,
                     oldRole + "->" + r.accessRole());
+        }
+        if (oldOfficer != newOfficer) {
+            audit.recordChange(actor, AuditAction.STAFF_ROLE_CHANGED, null, AuditResource.STAFF, id,
+                    "privacyOfficer=" + (newOfficer ? "on" : "off"));
         }
         return toDto(s, true);
     }
@@ -178,6 +191,6 @@ public class StaffService {
 
     static StaffDTO toDto(StaffMember s, boolean includeSubject) {
         return new StaffDTO(s.getId(), s.getDisplayName(), s.getEmail(), s.getRole(), s.getAccessRole(),
-                includeSubject ? s.getAuth0Subject() : null, s.isActive(), s.getCreatedAt(), s.getUpdatedAt());
+                includeSubject ? s.getAuth0Subject() : null, s.isActive(), s.getCreatedAt(), s.getUpdatedAt(), s.isPrivacyOfficer());
     }
 }

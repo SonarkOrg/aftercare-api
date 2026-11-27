@@ -13,5 +13,6 @@ public record NotificationSettingsDTO(boolean emailEnabled, boolean smsEnabled, 
                                       boolean appointmentReminderEnabled, int appointmentReminderHours,
                                       boolean missedCheckInEnabled,
                                       @JsonFormat(pattern = "HH:mm") LocalTime missedCheckInCutoff,
-                                      Instant updatedAt, String updatedByName) {
+                                      Instant updatedAt, String updatedByName,
+                                      com.aftercare.aftercareapi.Enums.MessageWording messageWording) {
 }

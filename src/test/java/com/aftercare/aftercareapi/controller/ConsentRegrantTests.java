@@ -20,8 +20,7 @@ class ConsentRegrantTests extends IntegrationTest {
     private static final String MESSAGE = "Another staff member must record this consent after a contact change";
 
     private MvcResult changeContact(long p, AccessRole role, String email, String phone) throws Exception {
-        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"" + email + "\",\"phone\":\"" + phone + "\","
-                + "\"gender\":\"female\",\"address\":{\"city\":\"Montreal\",\"state\":\"QC\",\"zip\":\"H2X 1Y4\"}}";
+        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"" + email + "\",\"phone\":\"" + phone + "\"}";
         MvcResult r = as(asRole(role), put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON).content(body));
         assertEquals(200, r.getResponse().getStatus(), r.getResponse().getContentAsString());
         return r;
@@ -120,8 +119,7 @@ class ConsentRegrantTests extends IntegrationTest {
     void anUnchangedContactAndAWithdrawalAreNotAffected() throws Exception {
         long p = newPatient();
         // a save that changes only the name leaves the contact (and the rule) alone
-        String body = "{\"firstName\":\"Testy\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"514-555-0100\","
-                + "\"gender\":\"female\",\"address\":{\"city\":\"Montreal\",\"state\":\"QC\",\"zip\":\"H2X 1Y4\"}}";
+        String body = "{\"firstName\":\"Testy\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"514-555-0100\"}";
         assertEquals(200, as(asRole(AccessRole.RECEPTION), put("/api/patients/" + p).contentType(MediaType.APPLICATION_JSON).content(body))
                 .getResponse().getStatus());
         assertEquals(200, deskConsent(p, "GRANTED", AccessRole.RECEPTION).getResponse().getStatus());

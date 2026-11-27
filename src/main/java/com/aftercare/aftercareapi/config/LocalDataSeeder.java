@@ -79,6 +79,7 @@ public class LocalDataSeeder implements ApplicationRunner {
     private final DocumentStorage storage;
     private final ActivityService activity;
     private final PhiCrypto crypto;
+    private final com.aftercare.aftercareapi.Repositories.PrivacyGateRepository privacyGates;
 
     public LocalDataSeeder(PatientRepository patients, FollowUpRepository followUps, AppointmentRepository appointments,
                            AlertRepository alerts, QuestionnaireRegistry registry, AccessLinkService links,
@@ -88,7 +89,9 @@ public class LocalDataSeeder implements ApplicationRunner {
                            AllergyRepository allergies, MedicationRepository medications, PatientProcedureRepository procedures,
                            DiagnosisRepository diagnoses, CareNoteRepository notes, PatientDocumentRepository documents,
                            PatientMessageRepository messages, ClinicSettingsRepository clinicSettings, DocumentStorage storage,
-                           ActivityService activity, PhiCrypto crypto) {
+                           ActivityService activity, PhiCrypto crypto,
+                           com.aftercare.aftercareapi.Repositories.PrivacyGateRepository privacyGates) {
+        this.privacyGates = privacyGates;
         this.patients = patients;
         this.followUps = followUps;
         this.appointments = appointments;
@@ -126,6 +129,29 @@ public class LocalDataSeeder implements ApplicationRunner {
             seedFileData();
         }
         ensureDevStaff();
+        ensurePrivacyGates();
+    }
+
+    /**
+     * Local only: both privacy switches (PRIV-A-40) on, with a reference that says so, so the desk scripts work. Only a
+     * switch that is still off and was never decided is touched; a decision someone recorded is left alone.
+     */
+    private void ensurePrivacyGates() {
+        for (var gate : com.aftercare.aftercareapi.Enums.PrivacyGateKey.values()) {
+            var row = privacyGates.findById(gate).orElseGet(() -> {
+                var created = new com.aftercare.aftercareapi.Models.PrivacyGate();
+                created.setGate(gate);
+                return created;
+            });
+            if (!row.isEnabled() && row.getDecidedAt() == null) {
+                row.setEnabled(true);
+                row.setDecisionRef("local seed");
+                row.setDecidedAt(Instant.now(clock));
+                row.setDecidedBySub(ACTOR);
+                row.setDecidedByName("Local seed");
+                privacyGates.save(row);
+            }
+        }
     }
 
     /** The dev token's admin and reception logins. Idempotent by sub; creates only what is missing. */
@@ -212,6 +238,9 @@ public class LocalDataSeeder implements ApplicationRunner {
         cs.setSmsEnabled(true);
         cs.setCheckInReminderEnabled(true);
         cs.setAppointmentReminderEnabled(true);
+        // the demo keeps its gender and address data (PRIV-A-17: a real clinic starts with both switches off)
+        cs.setCollectGender(true);
+        cs.setCollectAddress(true);
         clinicSettings.save(cs);
 
         StaffMember nurse = staff("Dev Nurse", StaffRole.NURSE, AccessRole.NURSE, "dev.nurse@example.com", "dev|nurse-1", true, now);
@@ -229,7 +258,6 @@ public class LocalDataSeeder implements ApplicationRunner {
             consent(marie, ContactConsent.GRANTED, NotificationChannel.SMS, Language.FR, now);
             marie.setDateOfBirth(LocalDate.of(1968, 4, 12));
             marie.setHealthNumberEnc(crypto.encrypt("TREM68541212", marie.getId()));
-            marie.setHealthNumberMasked(HealthNumbers.mask("TREM68541212"));
             cardExpiry(marie, t.plusMonths(24), now); // valid: 24 months from today
             patients.save(marie);
             allergy(marie, "Penicillin", AllergySeverity.SEVERE, "Hives and throat swelling", now);
@@ -265,7 +293,6 @@ public class LocalDataSeeder implements ApplicationRunner {
             consent(jean, ContactConsent.GRANTED, NotificationChannel.EMAIL, Language.EN, now);
             jean.setDateOfBirth(LocalDate.of(1959, 11, 3));
             jean.setHealthNumberEnc(crypto.encrypt("GAGJ59110312", jean.getId()));
-            jean.setHealthNumberMasked(HealthNumbers.mask("GAGJ59110312"));
             cardExpiry(jean, t.minusMonths(1), now); // expired last month (phase 1B desk scripts)
             patients.save(jean);
             medication(jean, "Apixaban", "2.5 mg", "twice daily", now);

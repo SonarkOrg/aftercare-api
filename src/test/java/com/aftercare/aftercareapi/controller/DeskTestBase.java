@@ -38,9 +38,7 @@ abstract class DeskTestBase extends IntegrationTest {
         body.put("lastName", lastName);
         body.put("email", email == null ? "zzz-" + uniqueSuffix() + "@example.com" : email);
         body.put("phone", phone == null ? "514-555-0100" : phone);
-        body.put("gender", "female");
         body.put("dateOfBirth", "1990-01-15");
-        body.put("address", Map.of("city", "Montreal", "state", "QC", "zip", "H2X 1Y4"));
         // confirmNew: siblings share a phone and a birth date here on purpose; the duplicate guard is not what these tests are about
         long id = postJson("/api/patients/register?confirmNew=true", om.writeValueAsString(body)).get("id").asLong();
         jdbc.update("update patients set first_name_key = ?, last_name_key = ?, name_tokens = ?, phone_rev = ? where id = ?",

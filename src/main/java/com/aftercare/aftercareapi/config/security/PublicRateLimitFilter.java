@@ -36,8 +36,14 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
     private final BucketMap<String> failedPerIp;
     private final ClientIpResolver resolver;
     private final ObjectMapper mapper;
+    private final LinkFailureCounter failures;
 
     public PublicRateLimitFilter(RateLimitProperties p, Clock clock, ObjectMapper mapper) {
+        this(p, clock, mapper, null);
+    }
+
+    public PublicRateLimitFilter(RateLimitProperties p, Clock clock, ObjectMapper mapper, LinkFailureCounter failures) {
+        this.failures = failures;
         this.perIp = new BucketMap<>(p.maxKeys(), () -> new TokenBucket(p.perIp().capacity(), p.perIp().refillPerMinute(), clock));
         this.perCode = new BucketMap<>(p.maxKeys(), () -> new TokenBucket(p.perCode().capacity(), p.perCode().refillPerMinute(), clock));
         this.failedPerIp = new BucketMap<>(p.maxKeys(), () -> new TokenBucket(p.failedPerIp().capacity(), p.failedPerIp().refillPerMinute(), clock));
@@ -70,6 +76,9 @@ public class PublicRateLimitFilter extends OncePerRequestFilter {
         chain.doFilter(request, response);
         if (response.getStatus() == HttpServletResponse.SC_NOT_FOUND) {
             failed.consume();
+            if (failures != null) {
+                failures.record(ip); // PRIV-A-02: counted per client key, flushed hourly; never the code or the path
+            }
         }
     }
 

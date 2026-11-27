@@ -43,9 +43,6 @@ public class Patient {
     /** AES-GCM ciphertext of the RAMQ number ("v1:..."). Never logged, never serialized. */
     @Column(length = 512)
     private String healthNumberEnc;
-    /** "•••• •••• ••12" (from V8: the last two characters only). */
-    @Column(length = 20)
-    private String healthNumberMasked;
     @Builder.Default
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 8)

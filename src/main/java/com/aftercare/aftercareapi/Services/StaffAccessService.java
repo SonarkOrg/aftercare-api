@@ -127,6 +127,6 @@ public class StaffAccessService {
 
     private static StaffPrincipal principal(StaffMember s) {
         return new StaffPrincipal(s.getId(), s.getAuth0Subject(), s.getDisplayName(), s.getEmail(), s.getRole(),
-                s.getAccessRole(), s.getUiLanguage());
+                s.getAccessRole(), s.getUiLanguage(), s.isPrivacyOfficer());
     }
 }

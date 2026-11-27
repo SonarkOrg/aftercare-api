@@ -98,7 +98,9 @@ class MessageControllerTests extends IntegrationTest {
         JsonNode oldest = thread(p, "?limit=2&before=" + ids[1]);
         assertEquals(1, oldest.get("items").size());
         assertFalse(oldest.get("hasMore").asBoolean());
-        assertEquals(1, auditCount(p, "MESSAGES_VIEWED"), "only the first page (no before) is audited");
+        // PRIV-A-02: the first page is a row (page=first); older pages, whatever the cursor, one row per actor and day (page=older)
+        assertEquals(2, auditCount(p, "MESSAGES_VIEWED"), "first page plus one older-page row");
+        assertEquals(1L, jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'MESSAGES_VIEWED' and detail = 'page=older'", Long.class, p));
         assertEquals(400, call(get("/api/patients/" + p + "/messages?limit=0")).getResponse().getStatus());
         assertEquals(400, call(get("/api/patients/" + p + "/messages?limit=101")).getResponse().getStatus());
     }

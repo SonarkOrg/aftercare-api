@@ -63,7 +63,7 @@ class NotificationProviderOffTests extends IntegrationTest {
     void enablingAChannelWhoseProviderIsOffIsRefusedAndNothingChanges() throws Exception {
         String body = """
                 {"emailEnabled":true,"smsEnabled":false,"checkInReminderEnabled":true,"checkInReminderTime":"17:30",
-                 "appointmentReminderEnabled":true,"appointmentReminderHours":72,"missedCheckInEnabled":false,"missedCheckInCutoff":"21:15"}""";
+                 "appointmentReminderEnabled":true,"appointmentReminderHours":72,"missedCheckInEnabled":false,"missedCheckInCutoff":"21:15","messageWording":"NEUTRAL"}""";
         MvcResult r = as(asRole(AccessRole.ADMIN), put("/api/settings/notifications").contentType(MediaType.APPLICATION_JSON).content(body));
         assertEquals(409, r.getResponse().getStatus(), r.getResponse().getContentAsString());
         JsonNode e = json(r);

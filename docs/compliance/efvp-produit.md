@@ -292,7 +292,7 @@ préfixe `v1:`) : `patients.health_number_enc` (AAD `patient:{id}`) et `patient_
 | D1 | `patients.first_name, last_name, email, phone, gender, city, state, zip` | Identité, coordonnées | Élevée | Non | Les 4 rôles (la liste renvoie courriel, téléphone, genre et adresse de **tous** les patients) | Les 4 rôles; suppression ADMIN | Personnel |
 | D2 | `patients.date_of_birth` | Date de naissance | Élevée | Non | Les 4 rôles, dans la fiche du patient (absente des lignes de la liste) | Les 4 rôles | Personnel |
 | D3 | `patients.health_number_enc` | NAM | Très élevée | Oui | Révélation : cliniciens + ADMIN, motif obligatoire, journalisée | Cliniciens + ADMIN (`CLINICAL_WRITE`) | Personnel |
-| D4 | `patients.health_number_masked` | `TREM •••• ••12` | **Très élevée en pratique** (reconstruction, R-01) | Non | Cliniciens + ADMIN (`/medical`) | Avec le NAM | Dérivé |
+| D4 | ~~`patients.health_number_masked`~~ **supprimée (V9, A-01, fait dans le code le 2026-11-27, vérification du responsable en attente)** | aucun masque stocké; `/medical` ne dit que `healthNumberOnFile` (« NAM au dossier ») | Sans objet une fois `VACUUM FULL patients` exécuté et les sauvegardes antérieures expirées (étape d'exploitation, voir README) | Non | Sans objet | Sans objet | Sans objet |
 | D5 | `patients.preferred_channel, preferred_language, contact_consent (+ date, auteur)` | État du consentement aux communications | Moyenne | Non | Les 4 rôles | Les 4 rôles | Personnel |
 | D6 | `patient_allergies, patient_medications, patient_procedures` (dont `surgeon_name`, `surgeon_id`, `performed_on`), `patient_diagnoses` (dont `icd10code`) | Clinique; nom du chirurgien et date de l'intervention | Très élevée | Non | `CLINICAL_READ` | `CLINICAL_WRITE`; suppression logique (la ligne reste) | Personnel |
 | D7 | `care_notes.body` (5000), `delete_reason` | Notes cliniques | Très élevée | Non | `CLINICAL_READ` | `CLINICAL_WRITE`; correction par l'auteur 15 min; suppression logique (le texte reste) | Personnel |
@@ -985,7 +985,7 @@ détaillée pour l'équipe de développement est dans `README.md` (« Engineerin
 
 | ID | Action | Risques | Gravité | Resp. | Échéance |
 |---|---|---|---|---|---|
-| A-01 | Supprimer le masque en clair du NAM (nouvelle migration qui vide la colonne; ne plus renvoyer de masque dans `/medical`; afficher « NAM au dossier »; masque calculé seulement dans la révélation journalisée). Le masque raccourci de la spéc. r3 (`•••• •••• ••12`) **ne suffit pas** : il garde les 2 caractères qui manquent | R-01 | Critique | F-ING | Prod |
+| A-01 *(code fait, V9; reste l'étape d'exploitation `VACUUM FULL patients` et la rotation des sauvegardes)* | Supprimer le masque en clair du NAM (nouvelle migration qui vide la colonne; ne plus renvoyer de masque dans `/medical`; afficher « NAM au dossier »; masque calculé seulement dans la révélation journalisée). Le masque raccourci de la spéc. r3 (`•••• •••• ••12`) **ne suffit pas** : il garde les 2 caractères qui manquent | R-01 | Critique | F-ING | Prod |
 | A-02 | Journaliser toutes les lectures de renseignements d'un patient (liste en 8.2), **quel que soit le rôle** (dont `GET /api/patients/{id}` par un clinicien) et **chaque page du fil** (avec ou sans curseur), y compris par lien et les échecs, avec rôle | R-05, R-27, R-45, R-85 | Critique | F-ING | Prod |
 | A-03 | Pagination et recherche côté serveur de la liste des patients; données minimales par ligne; journal par patient listé | R-06 | Élevée | F-ING | Prod |
 | A-04 | Session du personnel : (a) après la période d'inactivité, **déconnexion Auth0 complète** (fin de la session du locataire) ou réauthentification exigée (`max_age` / `prompt=login`, vérification de `auth_time` par l'API), session d'inactivité Auth0 réglée à la même valeur; (b) MFA : une Action Auth0 post-connexion copie `amr` dans le jeton d'accès, l'API exige `mfa` (`MFA_REQUIRED`), test qu'une connexion sans MFA est refusée; (c) durée de jeton courte | R-07, R-08, R-09 | Critique | F-ING, F-EXP | Prod |
@@ -1128,6 +1128,7 @@ par défaut).
 |---|---|---|---|
 | 1.0 | 2026-11-27 | Première version (phases 0 à 3) | Fournisseur |
 | 1.1 | 2026-11-27 | Révision après une revue de type inspection CAI (46 points) et un test d'équipe rouge sur le code (33 points) : non-conformités séparées des risques notés (§0.3), art. 265 / art. 18, art. 7, 13-16, 104, 105, 108-111, 159-160 corrigés; R-11 reclassé non-conformité; nouveaux R-27 à R-29, R-51 à R-54, R-56 à R-58 (R-55 conditionnel); R-01, R-15, R-24, R-41, R-43, R-44, R-48 renotés; « accepté » retiré partout; inventaire complété; modèle de déploiement (§1.5); nécessité par élément (§4.1, §9.7); nouvelles actions A-44 à A-55; correspondance avec la spéc. r3 (§1.3). Critiques rejetées ou acceptées en partie : annexe E | Fournisseur |
+| 1.1a | 2026-11-27 | A-01 : masque du NAM supprimé du code (V9); D4 et action A-01 mis à jour; R-01 reste à renoter par le responsable après `VACUUM FULL` et rotation des sauvegardes | Fournisseur |
 
 ---
 

@@ -40,11 +40,14 @@ public class FollowUpService {
     private final ActivityService activity;
     private final ActorResolver actors;
     private final NotificationTriggers triggers;
+    private final AuditService audit;
     private final Clock clock;
 
     public FollowUpService(PatientRepository patientRepository, FollowUpRepository followUpRepository,
                            QuestionnaireRegistry registry, AccessLinkService accessLinkService,
-                           ActivityService activity, ActorResolver actors, NotificationTriggers triggers, Clock clock) {
+                           ActivityService activity, ActorResolver actors, NotificationTriggers triggers, AuditService audit,
+                           Clock clock) {
+        this.audit = audit;
         this.triggers = triggers;
         this.patientRepository = patientRepository;
         this.followUpRepository = followUpRepository;
@@ -109,6 +112,10 @@ public class FollowUpService {
                 .createdBy(actor)
                 .build());
         String code = accessLinkService.issueForFollowUp(saved, actor);
+        // PRIV-A-02: the create and the link it issues, in this transaction
+        Actor who = new Actor(actor, actors.nameForSub(actor));
+        audit.recordChange(who, AuditAction.FOLLOW_UP_CREATED, patientId, AuditResource.FOLLOW_UP, saved.getId(), null);
+        audit.recordChange(who, AuditAction.ACCESS_LINK_ISSUED, patientId, AuditResource.FOLLOW_UP, saved.getId(), "source=create");
         activity.record(patientId, ActivityKind.FOLLOW_UP_STARTED, now, ActorType.STAFF, actor, actors.nameForSub(actor),
                 saved.getId(), null, Texts.humanize(req.specialty()) + " follow-up started (" + duration + " days)",
                 ActivityTexts.followUpStarted(req.specialty(), duration));
@@ -138,6 +145,8 @@ public class FollowUpService {
             throw ApiException.invalidState("Follow-up is not active");
         }
         String code = accessLinkService.issueForFollowUp(f, actor);
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.ACCESS_LINK_ISSUED, f.getPatient().getId(),
+                AuditResource.FOLLOW_UP, f.getId(), "source=regenerate");
         log.info("Regenerated access link for follow-up {}", id);
         return new FollowUpWithCodeDTO(toDto(f, today), code);
     }
@@ -152,6 +161,8 @@ public class FollowUpService {
         f.setClosedAt(Instant.now(clock));
         f.setClosedBy(actor);
         followUpRepository.saveAndFlush(f);
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.FOLLOW_UP_CLOSED, f.getPatient().getId(),
+                AuditResource.FOLLOW_UP, f.getId(), null);
         activity.record(f.getPatient().getId(), ActivityKind.FOLLOW_UP_CLOSED, f.getClosedAt(), ActorType.STAFF, actor,
                 actors.nameForSub(actor), f.getId(), null, "Follow-up closed", ActivityTexts.followUpClosed());
         log.info("Closed follow-up {}", id);

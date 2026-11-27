@@ -117,8 +117,7 @@ class NotificationEnqueueTests extends IntegrationTest {
 
         settings(true, true);
         // an SMS recipient that cannot be normalised
-        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"12345\",\"gender\":\"female\","
-                + "\"address\":{\"city\":\"Montreal\",\"state\":\"QC\",\"zip\":\"H2X 1Y4\"}}";
+        String body = "{\"firstName\":\"Test\",\"lastName\":\"Patient\",\"email\":\"t@example.com\",\"phone\":\"12345\"}";
         assertEquals(200, call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + p)
                 .contentType(MediaType.APPLICATION_JSON).content(body)).getResponse().getStatus());
         // changing the phone number withdrew the consent given for the old one: it must be given again

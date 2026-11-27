@@ -83,11 +83,10 @@ class QuickPatientTests extends DeskTestData {
         assertFalse(raw(r).contains(nam));
         assertFalse(raw(r).contains("••"));
 
-        Map<String, Object> row = jdbc.queryForMap("select health_number_enc, health_number_masked, health_number_hash, health_number_set_source, health_number_set_by_sub, health_card_seen_at, health_card_seen_by_sub, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where id = ?", id);
+        Map<String, Object> row = jdbc.queryForMap("select health_number_enc, health_number_hash, health_number_set_source, health_number_set_by_sub, health_card_seen_at, health_card_seen_by_sub, health_card_expiry_year, health_card_expiry_month, health_card_expiry_source from patients where id = ?", id);
         assertEquals(nam, crypto.decrypt((String) row.get("health_number_enc"), id));
         assertThrows(IllegalStateException.class, () -> crypto.decrypt((String) row.get("health_number_enc"), id + 1));
         assertEquals(crypto.blindIndex(nam), row.get("health_number_hash"));
-        assertEquals("•••• •••• ••" + nam.substring(10), row.get("health_number_masked"));
         assertEquals("DESK", row.get("health_number_set_source"));
         assertEquals(sub, row.get("health_number_set_by_sub"));
         assertNotNull(row.get("health_card_seen_at"));

@@ -71,10 +71,12 @@ public final class AccessPolicy {
         r.add(new Rule(POST, "/api/patients/*/duplicate-flags", PATIENT_WRITE));
         r.add(new Rule(POST, "/api/patients/*/duplicate-flags/*/clear", PATIENT_WRITE));
         r.add(new Rule(GET, "/api/patients/*/notifications", PATIENT_READ));
+        r.add(new Rule(POST, "/api/patients/*/access-links/revoke", PATIENT_WRITE));
 
         r.add(new Rule(POST, "/api/patients/*/follow-ups", CLINICAL_WRITE));
         r.add(new Rule(GET, "/api/patients/*/follow-ups", CLINICAL_READ));
         r.add(new Rule(POST, "/api/follow-ups/*/access-code", CLINICAL_WRITE));
+        r.add(new Rule(POST, "/api/follow-ups/*/access-code/revoke", CLINICAL_WRITE));
         r.add(new Rule(POST, "/api/follow-ups/*/close", CLINICAL_WRITE));
         r.add(new Rule(POST, "/api/follow-ups/*/send-link", CLINICAL_WRITE));
         r.add(new Rule(GET, "/api/patients/*/check-ins", CLINICAL_READ));
@@ -94,6 +96,7 @@ public final class AccessPolicy {
         r.add(new Rule(PUT, "/api/appointments/*", APPOINTMENT_WRITE));
         r.add(new Rule(DELETE, "/api/appointments/*", APPOINTMENT_WRITE));
         r.add(new Rule(POST, "/api/appointments/*/access-code", APPOINTMENT_WRITE));
+        r.add(new Rule(POST, "/api/appointments/*/access-code/revoke", APPOINTMENT_WRITE));
         r.add(new Rule(POST, "/api/appointments/*/review", CLINICAL_WRITE));
         r.add(new Rule(POST, "/api/appointments/*/status", APPOINTMENT_WRITE));
         r.add(new Rule(POST, "/api/appointments/*/send-link", APPOINTMENT_WRITE));
@@ -131,6 +134,8 @@ public final class AccessPolicy {
         r.add(new Rule(PUT, "/api/settings/notifications", SETTINGS_MANAGE));
         r.add(new Rule(GET, "/api/settings/retention", SETTINGS_MANAGE));
         r.add(new Rule(PUT, "/api/settings/retention", SETTINGS_MANAGE));
+        r.add(new Rule(GET, "/api/settings/privacy-gates", SETTINGS_MANAGE));
+        r.add(new Rule(PUT, "/api/settings/privacy-gates/*", SETTINGS_MANAGE));
         r.add(new Rule(POST, "/api/retention/dry-run", SETTINGS_MANAGE));
         r.add(new Rule(GET, "/api/retention/runs", SETTINGS_MANAGE));
 

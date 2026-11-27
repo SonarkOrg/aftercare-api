@@ -73,9 +73,11 @@ final class AccessMatrix {
         add(HttpMethod.POST, "/api/patients/*/duplicate-flags", ALL);
         add(HttpMethod.POST, "/api/patients/*/duplicate-flags/*/clear", ALL);
         add(HttpMethod.GET, "/api/patients/*/notifications", ALL);
+        add(HttpMethod.POST, "/api/patients/*/access-links/revoke", ALL);
         add(HttpMethod.POST, "/api/patients/*/follow-ups", CLINICAL);
         add(HttpMethod.GET, "/api/patients/*/follow-ups", CLINICAL);
         add(HttpMethod.POST, "/api/follow-ups/*/access-code", CLINICAL);
+        add(HttpMethod.POST, "/api/follow-ups/*/access-code/revoke", CLINICAL);
         add(HttpMethod.POST, "/api/follow-ups/*/close", CLINICAL);
         add(HttpMethod.POST, "/api/follow-ups/*/send-link", CLINICAL);
         add(HttpMethod.GET, "/api/patients/*/check-ins", CLINICAL);
@@ -93,6 +95,7 @@ final class AccessMatrix {
         add(HttpMethod.PUT, "/api/appointments/*", ALL);
         add(HttpMethod.DELETE, "/api/appointments/*", ALL);
         add(HttpMethod.POST, "/api/appointments/*/access-code", ALL);
+        add(HttpMethod.POST, "/api/appointments/*/access-code/revoke", ALL);
         add(HttpMethod.POST, "/api/appointments/*/review", CLINICAL);
         add(HttpMethod.POST, "/api/appointments/*/status", ALL);
         add(HttpMethod.POST, "/api/appointments/*/send-link", ALL);
@@ -124,6 +127,8 @@ final class AccessMatrix {
         add(HttpMethod.PUT, "/api/settings/notifications", ADMIN_ONLY);
         add(HttpMethod.GET, "/api/settings/retention", ADMIN_ONLY);
         add(HttpMethod.PUT, "/api/settings/retention", ADMIN_ONLY);
+        add(HttpMethod.GET, "/api/settings/privacy-gates", ADMIN_ONLY);
+        add(HttpMethod.PUT, "/api/settings/privacy-gates/*", ADMIN_ONLY);
         add(HttpMethod.POST, "/api/retention/dry-run", ADMIN_ONLY);
         add(HttpMethod.GET, "/api/retention/runs", ADMIN_ONLY);
         add(HttpMethod.GET, "/api/staff", ALL);

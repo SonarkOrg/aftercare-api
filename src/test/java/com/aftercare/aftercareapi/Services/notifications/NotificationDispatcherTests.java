@@ -52,6 +52,7 @@ class NotificationDispatcherTests extends IntegrationTest {
     /** A consenting patient with a new follow-up; the automated link message is the one PENDING row. */
     private Case ready(String channel) throws Exception {
         settings(true, true);
+        jdbc.update("update clinic_settings set message_wording = 'STANDARD'"); // these tests pin the standard texts; MessageWordingTests covers NEUTRAL
         long p = newPatient();
         consent(p, "GRANTED", channel, "EN");
         JsonNode f = newFollowUp(p, "VISCERAL_SURGERY", D.toString(), 7);

@@ -84,7 +84,7 @@ public class PatientFileService {
                         .thenComparing(Comparator.comparing(Diagnosis::getId).reversed()))
                 .map(this::toDto).toList();
         boolean onFile = p.getHealthNumberEnc() != null;
-        return new PatientMedicalDTO(patientId, p.getDateOfBirth(), p.getHealthNumberMasked(), a, m, pr, d,
+        return new PatientMedicalDTO(patientId, p.getDateOfBirth(), onFile, a, m, pr, d,
                 HealthCards.formatExpiry(p.getHealthCardExpiryYear(), p.getHealthCardExpiryMonth()),
                 HealthCards.status(onFile, p.getHealthCardExpiryYear(), p.getHealthCardExpiryMonth(), LocalDate.now(clock)),
                 p.getHealthCardSeenAt());
@@ -97,7 +97,7 @@ public class PatientFileService {
      * by another file answers 409 HEALTH_NUMBER_IN_USE unless the request carries a {@code sharedCardReason}.
      */
     @Transactional
-    public HealthNumberMaskedDTO setHealthNumber(Long patientId, HealthNumberRequest req, Actor actor) {
+    public HealthNumberStatusDTO setHealthNumber(Long patientId, HealthNumberRequest req, Actor actor) {
         Patient p = patient(patientId);
         String normalized = HealthNumbers.normalize(req == null ? null : req.healthNumber());
         if (!HealthNumbers.isValid(normalized)) {
@@ -118,14 +118,14 @@ public class PatientFileService {
                     "kind=HEALTH_NUMBER; reason=" + reason.name());
         }
         log.info("Health number set patient={}", patientId);
-        return new HealthNumberMaskedDTO(p.getHealthNumberMasked());
+        return new HealthNumberStatusDTO(p.getHealthNumberEnc() != null);
     }
 
     /** Clinical clear: the number, its index and set fields, the expiry and the seen stamps. */
     @Transactional
     public void clearHealthNumber(Long patientId, Actor actor) {
         Patient p = patient(patientId);
-        if (p.getHealthNumberEnc() == null && p.getHealthNumberMasked() == null && p.getHealthCardExpiryYear() == null
+        if (p.getHealthNumberEnc() == null && p.getHealthCardExpiryYear() == null
                 && p.getHealthCardSeenAt() == null) {
             return;
         }
@@ -149,14 +149,19 @@ public class PatientFileService {
     public Revealed reveal(Long patientId, RevealRequest req) {
         Patient p = patient(patientId);
         Fields f = new Fields();
-        String reason = f.body("reason", req == null ? null : req.reason(), 3, 200);
+        String rawReason = req == null ? null : req.reason();
+        String reason = f.body("reason", rawReason, 3, 200);
+        if (HealthNumbers.containsValidHealthNumber(rawReason)) {
+            // the reason is stored in the HEALTH_NUMBER_REVEALED audit detail and shown on /privacy (A-01, review fix)
+            f.error("reason", "must not contain a health number");
+        }
         f.check();
         if (p.getHealthNumberEnc() == null) {
             throw ApiException.notFound("No health number on file");
         }
         String plain = crypto.decrypt(p.getHealthNumberEnc(), patientId);
         log.info("Health number revealed patient={}", patientId);
-        return new Revealed(new HealthNumberRevealDTO(plain, p.getHealthNumberMasked(), Instant.now(clock)), reason);
+        return new Revealed(new HealthNumberRevealDTO(plain, Instant.now(clock)), reason);
     }
 
     // ---- allergies

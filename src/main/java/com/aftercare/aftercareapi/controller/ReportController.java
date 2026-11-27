@@ -12,15 +12,23 @@ import java.time.LocalDate;
 public class ReportController {
 
     private final ReportService reports;
+    private final AuditService audit;
+    private final ActorResolver actors;
 
-    public ReportController(ReportService reports) {
+    public ReportController(ReportService reports, AuditService audit, ActorResolver actors) {
         this.reports = reports;
+        this.audit = audit;
+        this.actors = actors;
     }
 
     @GetMapping("/api/reports/summary")
     public ReportSummaryDTO summary(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
-        return reports.summary(from, to);
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            @org.springframework.security.core.annotation.AuthenticationPrincipal org.springframework.security.oauth2.jwt.Jwt jwt) {
+        ReportSummaryDTO out = reports.summary(from, to);
+        // aggregate counts, no patient identity: one row per actor per day
+        audit.recordDaily(actors.from(jwt), AuditAction.AGGREGATE_VIEWED, AuditResource.REPORT, null, "aggregate=reports-summary");
+        return out;
     }
 }

@@ -31,6 +31,8 @@ class PatientControllerTests extends IntegrationTest {
 	@org.junit.jupiter.api.BeforeEach
 	void init() {
 		objectMapper = om;
+		// these tests exercise gender and address, which a clinic collects only when it switches them on (PRIV-A-17)
+		jdbc.update("update clinic_settings set collect_gender = true, collect_address = true where id = 1");
 	}
 
 	private static String patientJson(String firstName, String email) {

@@ -3,8 +3,8 @@ package com.aftercare.aftercareapi.controller;
 import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Models.Dto.MeDTO;
 import com.aftercare.aftercareapi.Models.Dto.MePreferencesRequest;
+import com.aftercare.aftercareapi.Services.PrivacyGates;
 import com.aftercare.aftercareapi.Services.StaffAccessService;
-import com.aftercare.aftercareapi.config.security.RolePermissions;
 import com.aftercare.aftercareapi.config.security.StaffAccessDeniedHandler;
 import com.aftercare.aftercareapi.config.security.StaffPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -18,9 +18,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class MeController {
 
     private final StaffAccessService staffAccess;
+    private final PrivacyGates gates;
 
-    public MeController(StaffAccessService staffAccess) {
+    public MeController(StaffAccessService staffAccess, PrivacyGates gates) {
         this.staffAccess = staffAccess;
+        this.gates = gates;
     }
 
     @GetMapping("/api/me")
@@ -47,8 +49,8 @@ public class MeController {
         return staff;
     }
 
-    private static MeDTO toDto(StaffPrincipal staff) {
+    private MeDTO toDto(StaffPrincipal staff) {
         return new MeDTO(staff.staffId(), staff.sub(), staff.displayName(), staff.email(), staff.role(), staff.accessRole(),
-                RolePermissions.ordered(staff.accessRole()), staff.uiLanguage());
+                gates.permissions(staff.accessRole(), staff.privacyOfficer()), staff.uiLanguage());
     }
 }

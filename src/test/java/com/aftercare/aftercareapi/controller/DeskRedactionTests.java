@@ -83,11 +83,9 @@ class DeskRedactionTests extends DeskTestData {
         MvcResult r = send(staffAs(sub), "PUT", "/api/patients/" + id + "/health-card", "{\"cardExpiry\":\"2030-01\"}");
         assertEquals(200, r.getResponse().getStatus());
         assertClean("card expiry", raw(r), nam);
-        // the stored mask keeps only the last two characters
-        assertEquals("•••• •••• ••" + nam.substring(10), jdbc.queryForObject("select health_number_masked from patients where id = ?", String.class, id));
-        // the clinical read still shows the (new) mask and the new card members
+        // the clinical read says a number is on file (no mask exists any more) and shows the card members
         MvcResult medical = call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get("/api/patients/" + id + "/medical"));
-        assertEquals("•••• •••• ••" + nam.substring(10), json(medical).get("healthNumberMasked").asText());
+        assertTrue(json(medical).get("healthNumberOnFile").asBoolean());
         assertEquals("2030-01", json(medical).get("cardExpiry").asText());
         assertEquals("OK", json(medical).get("cardStatus").asText());
         // reception has no clinical read

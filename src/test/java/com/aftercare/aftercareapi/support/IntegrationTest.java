@@ -76,7 +76,7 @@ public abstract class IntegrationTest {
                 + "retention_closed_follow_up_months = null, retention_deleted_document_months = null, retention_message_months = null, "
                 + "retention_notification_months = null, retention_audit_months = null, notifications_updated_at = null, "
                 + "notifications_updated_by_sub = null, notifications_updated_by_name = null, retention_updated_at = null, "
-                + "retention_updated_by_sub = null, retention_updated_by_name = null");
+                + "retention_updated_by_sub = null, retention_updated_by_name = null, collect_gender = false, collect_address = false, message_wording = 'NEUTRAL'");
     }
 
     /** Idempotent: inserts the shared staff members with plain JDBC (the context, and its database, is cached across classes). */
@@ -248,8 +248,7 @@ public abstract class IntegrationTest {
 
     protected long newPatient() throws Exception {
         String body = """
-                {"firstName":"Test","lastName":"Patient","email":"t@example.com","phone":"514-555-0100",
-                 "gender":"female","address":{"city":"Montreal","state":"QC","zip":"H2X 1Y4"}}""";
+                {"firstName":"Test","lastName":"Patient","email":"t@example.com","phone":"514-555-0100"}""";
         return postJson("/api/patients/register", body).get("id").asLong();
     }
 

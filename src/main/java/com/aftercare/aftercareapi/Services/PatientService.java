@@ -6,6 +6,7 @@ import com.aftercare.aftercareapi.Mappers.PatientMapper;
 import com.aftercare.aftercareapi.Models.Dto.FollowUpDTO;
 import com.aftercare.aftercareapi.Models.Dto.PatientSummaryDTO;
 import com.aftercare.aftercareapi.Models.Address;
+import com.aftercare.aftercareapi.Models.ClinicSettings;
 import com.aftercare.aftercareapi.Models.Patient;
 import com.aftercare.aftercareapi.Models.PatientDTO;
 import com.aftercare.aftercareapi.Repositories.*;
@@ -61,6 +62,7 @@ public class PatientService {
     private final DuplicateGuard duplicateGuard;
     private final DeskLocks duplicateLocks;
     private final AuditService audit;
+    private final ClinicSettingsRepository clinicSettings;
     private final Clock clock;
 
     public PatientService(PatientRepository patientRepository, FollowUpRepository followUpRepository,
@@ -72,7 +74,8 @@ public class PatientService {
                           CareTeamAssignmentRepository careTeamRepository, PatientMessageRepository messageRepository,
                           PatientActivityRepository activityRepository, NotificationOutboxRepository outboxRepository,
                           PatientDuplicateFlagRepository duplicateFlags, DuplicateGuard duplicateGuard,
-                          AuditService audit, Clock clock, DeskLocks duplicateLocks) {
+                          AuditService audit, Clock clock, DeskLocks duplicateLocks, ClinicSettingsRepository clinicSettings) {
+        this.clinicSettings = clinicSettings;
         this.duplicateLocks = duplicateLocks;
         this.duplicateFlags = duplicateFlags;
         this.duplicateGuard = duplicateGuard;
@@ -99,13 +102,14 @@ public class PatientService {
     /** Patients ordered by id with their ACTIVE-status follow-up and unresolved alert count. */
     @Transactional(readOnly = true)
     public List<PatientSummaryDTO> getPatientSummaries() {
+        Collected collected = collected();
         List<Patient> patients = patientRepository.findAll().stream()
                 .sorted(Comparator.comparing(Patient::getId)).toList();
         if (!CurrentStaff.has(Permission.CLINICAL_READ)) {
             // Reception: the follow-up (its specialty is surgery information) and the alert count are withheld,
             // and their queries are skipped entirely.
             return patients.stream()
-                    .map(p -> PatientSummaryDTO.from(PatientMapper.INSTANCE.patientToDTO(p), null, null))
+                    .map(p -> PatientSummaryDTO.from(toDto(p, collected), null, null))
                     .toList();
         }
         Map<Long, FollowUpDTO> active = followUpService.activeByPatient();
@@ -114,15 +118,16 @@ public class PatientService {
             counts.put((Long) row[0], ((Number) row[1]).intValue());
         }
         return patients.stream()
-                .map(p -> PatientSummaryDTO.from(PatientMapper.INSTANCE.patientToDTO(p), active.get(p.getId()),
+                .map(p -> PatientSummaryDTO.from(toDto(p, collected), active.get(p.getId()),
                         counts.getOrDefault(p.getId(), 0)))
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public PatientDTO getPatientById(Long id) throws PatientNotFoundException {
+        Collected collected = collected();
         return patientRepository.findById(id)
-                .map(PatientMapper.INSTANCE::patientToDTO)
+                .map(p -> toDto(p, collected))
                 .orElseThrow(() -> new PatientNotFoundException());
     }
 
@@ -133,7 +138,8 @@ public class PatientService {
     @Transactional
     public PatientDTO addPatient(PatientDTO patientDTO, boolean confirmNew, Actor actor) {
         normalize(patientDTO);
-        checkDemographics(patientDTO);
+        Collected collected = collected();
+        checkDemographics(patientDTO, collected);
         validateDateOfBirth(patientDTO.getDateOfBirth());
         // The guard needs a birth date to compare (every rule of the spec does, apart from "same phone and same first name",
         // which would fire on every form that repeats a first name and a family phone): without one nothing is checked.
@@ -160,7 +166,7 @@ public class PatientService {
                     "kind=NAME_DOB");
         }
         log.info("Created patient with ID {}", saved.getId());
-        return PatientMapper.INSTANCE.patientToDTO(saved);
+        return toDto(saved, collected);
     }
 
     /** Trims every text field; blank becomes null; an address with no value at all becomes null. */
@@ -190,13 +196,36 @@ public class PatientService {
     }
 
     /** A name that looks like a health number is refused (the scan guard of the web is the first line, this is the backstop). */
-    private static void checkDemographics(PatientDTO d) {
+    private static void checkDemographics(PatientDTO d, Collected collected) {
         Map<String, String> errors = new LinkedHashMap<>();
         if (HealthNumbers.looksLikeHealthNumber(d.getFirstName())) errors.put("firstName", "looks like a health number");
         if (HealthNumbers.looksLikeHealthNumber(d.getLastName())) errors.put("lastName", "looks like a health number");
+        // PRIV-A-17: gender and address are accepted only when the clinic has documented why it collects them (LRSSS art. 13).
+        if (d.getGender() != null && !collected.gender()) errors.put("gender", NOT_COLLECTED);
+        if (d.getAddress() != null && !collected.address()) errors.put("address", NOT_COLLECTED);
         if (!errors.isEmpty()) {
             throw ApiException.validation(errors);
         }
+    }
+
+    static final String NOT_COLLECTED = "is not collected by this clinic";
+
+    /** Which optional demographic fields this clinic collects (clinic switches; both default off). */
+    record Collected(boolean gender, boolean address) {
+    }
+
+    private Collected collected() {
+        return clinicSettings.findById(ClinicSettings.ID)
+                .map(c -> new Collected(c.isCollectGender(), c.isCollectAddress()))
+                .orElse(new Collected(false, false));
+    }
+
+    /** Output mapping: a field the clinic does not collect is never returned, even when an old value is still stored. */
+    private static PatientDTO toDto(Patient p, Collected collected) {
+        PatientDTO d = PatientMapper.INSTANCE.patientToDTO(p);
+        if (!collected.gender()) d.setGender(null);
+        if (!collected.address()) d.setAddress(null);
+        return d;
     }
 
     /** Full replace of the demographic fields (including the optional date of birth). Audits the changed field names. */
@@ -204,15 +233,17 @@ public class PatientService {
     public PatientDTO update(Long id, PatientDTO dto, Actor actor) {
         Patient p = patientRepository.findById(id).orElseThrow(PatientNotFoundException::new);
         normalize(dto);
-        checkDemographics(dto);
+        Collected collected = collected();
+        checkDemographics(dto, collected);
         validateDateOfBirth(dto.getDateOfBirth());
         List<String> changed = new ArrayList<>();
         if (!Objects.equals(p.getFirstName(), dto.getFirstName())) changed.add("firstName");
         if (!Objects.equals(p.getLastName(), dto.getLastName())) changed.add("lastName");
         if (!Objects.equals(p.getEmail(), dto.getEmail())) changed.add("email");
         if (!Objects.equals(p.getPhone(), dto.getPhone())) changed.add("phone");
-        if (!Objects.equals(p.getGender(), dto.getGender())) changed.add("gender");
-        if (!Objects.equals(p.getAddress(), dto.getAddress())) changed.add("address");
+        // A field the clinic does not collect is neither compared nor written: a value stored earlier stays as it is (no silent erase).
+        if (collected.gender() && !Objects.equals(p.getGender(), dto.getGender())) changed.add("gender");
+        if (collected.address() && !Objects.equals(p.getAddress(), dto.getAddress())) changed.add("address");
         if (!Objects.equals(p.getDateOfBirth(), dto.getDateOfBirth())) changed.add("dateOfBirth");
         boolean emailChanged = changed.contains("email");
         boolean phoneChanged = changed.contains("phone");
@@ -220,8 +251,8 @@ public class PatientService {
         p.setLastName(dto.getLastName());
         p.setEmail(dto.getEmail());
         p.setPhone(dto.getPhone());
-        p.setGender(dto.getGender());
-        p.setAddress(dto.getAddress());
+        if (collected.gender()) p.setGender(dto.getGender());
+        if (collected.address()) p.setAddress(dto.getAddress());
         p.setDateOfBirth(dto.getDateOfBirth());
         PatientKeys.apply(p);
         // keep the channel reachable when one of the two contacts is removed (a phone-only file is reached by SMS)
@@ -253,7 +284,7 @@ public class PatientService {
             audit.recordChange(actor, AuditAction.PATIENT_UPDATED, id, AuditResource.PATIENT, id, String.join(",", changed));
         }
         log.info("Updated patient with ID {}", id);
-        return PatientMapper.INSTANCE.patientToDTO(p);
+        return toDto(p, collected);
     }
 
     private void validateDateOfBirth(LocalDate dob) {

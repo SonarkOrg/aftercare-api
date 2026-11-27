@@ -4,6 +4,9 @@ import com.aftercare.aftercareapi.Models.Dto.ContactPreferencesDTO;
 import com.aftercare.aftercareapi.Models.Dto.ContactPreferencesRequest;
 import com.aftercare.aftercareapi.Models.Dto.NotificationDTO;
 import com.aftercare.aftercareapi.Models.Dto.PageResponse;
+import com.aftercare.aftercareapi.Enums.AuditAction;
+import com.aftercare.aftercareapi.Enums.AuditResource;
+import com.aftercare.aftercareapi.Services.AuditService;
 import com.aftercare.aftercareapi.Services.ActorResolver;
 import com.aftercare.aftercareapi.Services.Actor;
 import com.aftercare.aftercareapi.Services.notifications.ConsentRegrantAudit;
@@ -27,9 +30,11 @@ public class NotificationController {
     private final NotificationService notifications;
     private final ActorResolver actors;
     private final ConsentRegrantAudit regrantAudit;
+    private final AuditService audit;
 
     public NotificationController(ContactPreferencesService preferences, NotificationService notifications, ActorResolver actors,
-                                  ConsentRegrantAudit regrantAudit) {
+                                  ConsentRegrantAudit regrantAudit, AuditService audit) {
+        this.audit = audit;
         this.preferences = preferences;
         this.regrantAudit = regrantAudit;
         this.notifications = notifications;
@@ -37,8 +42,11 @@ public class NotificationController {
     }
 
     @GetMapping("/api/patients/{id:\\d+}/contact-preferences")
-    public ContactPreferencesDTO get(@PathVariable Long id) {
-        return preferences.get(id);
+    public ContactPreferencesDTO get(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        ContactPreferencesDTO out = preferences.get(id);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, id, AuditResource.PATIENT, id,
+                "section=contact-preferences");
+        return out;
     }
 
     @PutMapping("/api/patients/{id:\\d+}/contact-preferences")
@@ -50,8 +58,11 @@ public class NotificationController {
 
     @GetMapping("/api/patients/{id:\\d+}/notifications")
     public PageResponse<NotificationDTO> list(@PathVariable Long id, @RequestParam(defaultValue = "0") int page,
-                                              @RequestParam(defaultValue = "20") int size) {
+                                              @RequestParam(defaultValue = "20") int size, @AuthenticationPrincipal Jwt jwt) {
         Paging.check(page, size);
-        return notifications.listForPatient(id, page, size);
+        PageResponse<NotificationDTO> out = notifications.listForPatient(id, page, size);
+        audit.recordAccess(actors.from(jwt), AuditAction.PATIENT_DATA_VIEWED, id, AuditResource.NOTIFICATION, null,
+                "section=notifications");
+        return out;
     }
 }

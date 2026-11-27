@@ -6,5 +6,6 @@ import jakarta.validation.constraints.NotNull;
 public record NotificationSettingsRequest(@NotNull Boolean emailEnabled, @NotNull Boolean smsEnabled,
                                           @NotNull Boolean checkInReminderEnabled, @NotNull String checkInReminderTime,
                                           @NotNull Boolean appointmentReminderEnabled, @NotNull Integer appointmentReminderHours,
-                                          @NotNull Boolean missedCheckInEnabled, @NotNull String missedCheckInCutoff) {
+                                          @NotNull Boolean missedCheckInEnabled, @NotNull String missedCheckInCutoff,
+                                          @NotNull com.aftercare.aftercareapi.Enums.MessageWording messageWording) {
 }
