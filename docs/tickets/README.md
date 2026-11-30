@@ -22,6 +22,7 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 
 | ID | Ticket | Severity | Gate | Size | Batch | Status |
 |---|---|---|---|---|---|---|
+| DESK-01 | [Card mismatch: confirm and replace](DESK-01-health-card-mismatch-confirm-replace.md) | Medium | 1A(EFVP) | S-M | Wave 3a | todo |
 | A-01 | [Remove the stored NAM mask](PRIV-A-01-remove-nam-mask.md) | Critical | Prod | M | B1 | done (api 38f88c6, web fcb5037) |
 | A-02 | [Audit every patient read](PRIV-A-02-audit-every-patient-read.md) | Critical | Prod | L | B1 | done (api 38f88c6, web fcb5037) |
 | A-03 | [Page and minimise the patient list](PRIV-A-03-page-and-minimise-patient-list.md) | High | Prod | L | B2 | todo |
