@@ -75,10 +75,10 @@ class NotificationTemplatesTests {
         for (String raw : NotificationTemplates.allRawTemplates()) {
             used.addAll(NotificationTemplates.placeholdersOf(raw));
         }
-        assertEquals(Set.of("firstName", "clinicName", "link", "clinicPhoneSentenceFr", "clinicPhoneSentenceEn"), used);
+        assertEquals(Set.of("firstName", "clinicName", "link", "clinicPhoneSentenceFr", "clinicPhoneSentenceEn", "changeDate"), used);
         assertEquals(NotificationTemplates.ALLOWED_PLACEHOLDERS, used);
         // rendering leaves no placeholder behind and never mentions clinical words
-        for (NotificationTemplate t : NotificationTemplate.values()) {
+        for (NotificationTemplate t : NotificationTemplates.linkTemplates()) {
             for (Language l : Language.values()) {
                 String all = email(t, l, "514-555-0199").subject() + email(t, l, "514-555-0199").body() + sms(t, l);
                 assertFalse(all.contains("{"), all);
@@ -98,7 +98,7 @@ class NotificationTemplatesTests {
         String clinic = "C".repeat(120);
         String link = "https://app.example.ca/q/" + "x".repeat(43);
         for (MessageWording w : MessageWording.values()) {
-            for (NotificationTemplate t : NotificationTemplate.values()) {
+            for (NotificationTemplate t : NotificationTemplates.linkTemplates()) {
                 for (Language l : Language.values()) {
                     String body = NotificationTemplates.sms(t, l, w, name, clinic, link).body();
                     assertTrue(body.length() <= 320, w + " " + t + " " + l + " " + body.length());
@@ -145,7 +145,7 @@ class NotificationTemplatesTests {
                 assertFalse(raw.toLowerCase().contains(banned), raw + " mentions " + banned);
             }
         }
-        for (NotificationTemplate t : NotificationTemplate.values()) {
+        for (NotificationTemplate t : NotificationTemplates.linkTemplates()) {
             for (Language l : Language.values()) {
                 String all = NotificationTemplates.email(t, l, MessageWording.NEUTRAL, "Marie", "Clinique Saint-Laurent", "514-555-0199", LINK).subject()
                         + NotificationTemplates.email(t, l, MessageWording.NEUTRAL, "Marie", "Clinique Saint-Laurent", "514-555-0199", LINK).body()
@@ -177,7 +177,7 @@ class NotificationTemplatesTests {
     void neutralSmsBodiesArePureGsm7AndTheLongestFitsTwoSegments() {
         String link77 = "https://app.example.ca/q/" + "x".repeat(52);
         assertEquals(77, link77.length());
-        for (NotificationTemplate t : NotificationTemplate.values()) {
+        for (NotificationTemplate t : NotificationTemplates.linkTemplates()) {
             for (Language l : Language.values()) {
                 String body = NotificationTemplates.sms(t, l, MessageWording.NEUTRAL, "Marie", "Clinique Saint-Laurent", link77).body();
                 int units = gsmUnits(body);
@@ -196,7 +196,7 @@ class NotificationTemplatesTests {
     @Test
     void smsBodiesNeverCarryNonBreakingSpacesButEmailsKeepThem() {
         for (MessageWording w : MessageWording.values()) {
-            for (NotificationTemplate t : NotificationTemplate.values()) {
+            for (NotificationTemplate t : NotificationTemplates.linkTemplates()) {
                 for (Language l : Language.values()) {
                     String sms = NotificationTemplates.sms(t, l, w, "Marie", "Clinique Saint-Laurent", LINK).body();
                     assertFalse(sms.contains("\u00a0") || sms.contains("\u202f"), w + " " + t + " " + l);
@@ -210,10 +210,72 @@ class NotificationTemplatesTests {
 
     @Test
     void neutralTextsAreDistinctFromStandard() {
-        for (NotificationTemplate t : NotificationTemplate.values()) {
+        for (NotificationTemplate t : NotificationTemplates.linkTemplates()) {
             for (Language l : Language.values()) {
                 assertNotEquals(NotificationTemplates.sms(t, l, MessageWording.STANDARD, "M", "C", LINK).body(),
                         NotificationTemplates.sms(t, l, MessageWording.NEUTRAL, "M", "C", LINK).body());
+            }
+        }
+    }
+
+    // ---- PRIV-A-45: the notice to the OLD contact has its own render path (no link, no first name, no footer)
+
+    private static final String CHANGE_DATE = "2026-11-30";
+
+    @Test
+    void theContactChangedNoticeNamesTheClinicAndTheDateAndNothingElse() {
+        for (Language l : Language.values()) {
+            for (com.aftercare.aftercareapi.Enums.NotificationChannel ch : com.aftercare.aftercareapi.Enums.NotificationChannel.values()) {
+                NotificationTemplates.Rendered r = NotificationTemplates.contactChangedNotice(ch, l, "Clinique Zzz-Test", "514-555-0199", CHANGE_DATE);
+                String all = (r.subject() == null ? "" : r.subject()) + r.body();
+                assertFalse(all.contains("{"), all);
+                assertTrue(all.contains("Clinique Zzz-Test") && all.contains(CHANGE_DATE) && all.contains("514-555-0199"), all);
+                assertFalse(all.toLowerCase().contains("http") || all.contains("lien") || all.contains("link"), "no link in the notice: " + all);
+                assertEquals(ch == com.aftercare.aftercareapi.Enums.NotificationChannel.EMAIL, r.subject() != null);
+                for (String banned : BANNED_WORDS) {
+                    assertFalse(all.toLowerCase().contains(banned), banned);
+                }
+            }
+        }
+        assertTrue(NotificationTemplates.contactChangedNotice(com.aftercare.aftercareapi.Enums.NotificationChannel.EMAIL, Language.EN,
+                "C", null, CHANGE_DATE).body().endsWith("call the clinic."), "no phone: the sentence closes cleanly");
+    }
+
+    @Test
+    void theNoticeSmsIsPureGsm7WithoutNbspAndTheEmailKeepsFrenchTypography() {
+        String sms = NotificationTemplates.contactChangedNotice(com.aftercare.aftercareapi.Enums.NotificationChannel.SMS, Language.FR,
+                "Clinique Saint-Laurent", "514-555-0199", CHANGE_DATE).body();
+        assertFalse(sms.contains("\u00a0") || sms.contains("\u202f"), sms);
+        assertTrue(gsmUnits(sms) <= 306, "at most two segments, was " + gsmUnits(sms));
+        gsmUnits(NotificationTemplates.contactChangedNotice(com.aftercare.aftercareapi.Enums.NotificationChannel.SMS, Language.EN,
+                "Clinique Saint-Laurent", "514-555-0199", CHANGE_DATE).body());
+        NotificationTemplates.Rendered mail = NotificationTemplates.contactChangedNotice(com.aftercare.aftercareapi.Enums.NotificationChannel.EMAIL,
+                Language.FR, "Clinique Saint-Laurent", "514-555-0199", CHANGE_DATE);
+        assertTrue(mail.body().contains("Clinique Saint-Laurent\u00a0: "), mail.body());
+    }
+
+    @Test
+    void theNoticeTemplateIsNotAMemberOfTheLinkTemplates() {
+        assertFalse(NotificationTemplates.linkTemplates().contains(NotificationTemplate.CONTACT_CHANGED_NOTICE));
+        assertEquals(4, NotificationTemplates.linkTemplates().size());
+        // the raw notice strings are part of the whitelist test
+        assertTrue(NotificationTemplates.allRawTemplates().stream().anyMatch(r -> r.contains("{changeDate}")));
+    }
+
+    @Test
+    void noticeDateIsLocalizedForEmailAndNumericForSmsInEveryMonth() {
+        var email = com.aftercare.aftercareapi.Enums.NotificationChannel.EMAIL;
+        var sms = com.aftercare.aftercareapi.Enums.NotificationChannel.SMS;
+        assertEquals("1er ao\u00fbt 2026", NotificationTemplates.noticeDate(email, Language.FR, java.time.LocalDate.of(2026, 8, 1)));
+        assertEquals("30 novembre 2026", NotificationTemplates.noticeDate(email, Language.FR, java.time.LocalDate.of(2026, 11, 30)));
+        assertEquals("February 3, 2026", NotificationTemplates.noticeDate(email, Language.EN, java.time.LocalDate.of(2026, 2, 3)));
+        for (int m = 1; m <= 12; m++) {
+            java.time.LocalDate d = java.time.LocalDate.of(2026, m, 15);
+            for (Language l : Language.values()) {
+                assertEquals(d.toString(), NotificationTemplates.noticeDate(sms, l, d));
+                String body = NotificationTemplates.contactChangedNotice(sms, l, "Clinique Zzz-Test", "514-555-0199",
+                        NotificationTemplates.noticeDate(sms, l, d)).body();
+                assertTrue(gsmUnits(body) <= 306, "month " + m + " " + l + ": " + gsmUnits(body));
             }
         }
     }

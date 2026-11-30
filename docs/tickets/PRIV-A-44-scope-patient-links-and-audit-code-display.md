@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-44 (`docs/compliance/README.md`, `efvp-produit.md` §10, appendix A); risks R-03, R-04, R-27 |
 | Severity / gate | Critical / Prod |
-| Status | todo (part 0 delivered by phase 1B, see below) |
+| Status | partly implemented (wave 3a): built and green in tests, but V10 is not applied to the local DB, so no live /q/ messages or 390px check has been done |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (part 0); PRIV-A-02 (link-read rows); PRIV-A-22 (same file `PublicMessageService`). Owner: confirm the behaviour change for reception-booked appointments (open question 1) — the build uses the README default. |
@@ -152,3 +152,36 @@ there), `AccessPolicy.java`, `AuditAction.java` (P1B-BE-0), `appointment-detail/
 2. [PO] Legacy staff messages with no context: hidden from links (default) or attached to the newest context by a
    one-time job.
 3. Count-only unread endpoint and deferred thread load: PRIV-A-51.
+
+## Wave 3a build notes
+
+### What was built
+- Link scoping and code-display audit as in the ticket: V10__link_scope.sql (opens_thread, message context copied from the link, reception-issued links closed), context-scoped public thread, send, markRead and unread-count endpoints, ACCESS_LINK_CODE_SHOWN / ACCESS_LINK_CODE_COPIED audit with the "copied" endpoints, web context chips, composer select, and the audit labels.
+- Verified results: backend 1467 tests, 0 failures, 0 errors, 5 skipped; web Karma 1481 of 1481; initial bundle 649.63 kB (budget 650 kB); i18n:check 0 findings.
+
+### Cut from scope
+- Owner decision 1 alternative (reception-issued links open a new, empty thread context so the patient can write before the visit): not built. Default from the ticket/README is no thread for reception-issued links; needs the owner's yes. The UI must say nothing about it.
+- Privacy officer decision 2 (attach legacy staff messages with no context to the newest context by a one-time job): not built. Legacy staff messages stay visible to staff only and to no public link (ticket default). Staff sees them as "Sans contexte".
+- Count-only unread endpoint and deferred thread load were already done by A-22/A-51 (PublicMessageController.java:29); only the scoping of that count is in this plan (API-4/API-5).
+- No backfill of context onto legacy STAFF messages and no retroactive change to links issued by ADMIN/other roles before V10 (they keep opens_thread=true by the column default; only links whose created_by is a RECEPTION staff subject are set false).
+
+### Deviations from the ticket
+- Part 0 is already at HEAD (AppointmentService untouched). codeFor() (AppointmentService.java:434-436) returns the code only with CLINICAL_READ, used in create :164 and regenerateCode :457; the walk-in at :356 returns no code. Part 0 needs only a re-check test, no code.
+- ACCESS_LINK_ISSUED is already written by FollowUpService.java:118 and :148 and AppointmentService.java:157, :357, :454; the ticket was wrong. Only ACCESS_LINK_CODE_SHOWN / ACCESS_LINK_CODE_COPIED were missing.
+- Ticket line numbers are stale (PublicMessageService thread :58-68, unreadCount :70-75, send :77-103, markRead :105-110, patientId :112; MessageService.send :72-95, openState :167-184, window :157-165; AppointmentService.create :129-165, regenerateCode :445-458, codeFor :434; AccessLinkService.save :264-273).
+- Migration SQL: the column is `auth0subject` (h2 V1__baseline.sql:389, postgresql V1 :389) and the role column is `access_role` (V2__rbac.sql:1), not staff_members.auth0_subject.
+- Next migration is V10__link_scope.sql, not V8: db/migration/common holds V2..V9 (V9__wave2_privacy_contract.sql re-created audit_events_action_check at lines 34-60 with ACCESS_LINK_REVOKED and PRIVACY_GATE_CHANGED), so the new CHECK list starts from the V9 list. MigrationTests.java:27-29 (v1ToV9AreAppliedSuccessfully) was renamed and extended to 10.
+- Ticket change 4 ("CurrentStaff.has(CLINICAL_READ) when a staff request is in context, true for the seeder and system callers") does not work: CurrentStaff.has (config/security/CurrentStaff.java:17-30) returns false with no Authentication, so seeder links (LocalDataSeeder.java:531,544,546) would be created closed. A separate in-staff-request check is used (authority CurrentStaff.STAFF_AUTHORITY set at StaffContextFilter.java:48).
+- The ticket listed three thread endpoints; PublicMessageController.java:29 has a fourth, GET /api/public/q/{code}/messages/unread-count (PublicMessageService.unreadCount :70-75, from A-22/A-51), which also uses countUnreadByPatient and now scopes and answers 404 for opens_thread=false links.
+- The ticket never said how the staff web gets context labels. MessageDTO (Models/Dto/MessageDTO.java:7) had no such fields; ThreadDTO (Models/Dto/ThreadDTO.java:8) gained a contexts list (kind, id, specialty or scheduledAt, open) and the web Thread model (models/message.model.ts:13-16) too.
+- Web audit labels for the two new audit actions were missing from "Files likely touched": app/models/audit.model.ts:18 and :36, app/i18n/enum-values.ts:56, enum.auditAction.* keys in i18n/dict/core.fr.ts and core.en.ts.
+- Actual app-access-link call sites: front-desk/fix-panel/fix-panel.component.html:46, appointment-detail.component.html:77, appointment-form.component.html:8, patient-detail.component.html:128, appointments.component.html:147, dashboard.component.html:122.
+- Access rows: AccessPolicy has /api/follow-ups/*/access-code at :78 and revoke at :79, appointments access-code :98 and revoke :99 (APPOINTMENT_WRITE, 'ALL' in AccessMatrix.java:97-98). The new "copied" rows go after the revoke rows (AccessPolicy.java:79 and :99, AccessMatrix.java:80 and :98) at the same index in both lists. The appointment access-code row itself stays open to RECEPTION.
+- The web copy handler is copy() at access-link.component.ts:21-31 with no HttpClient, so it needed a service injection; AccessLinkService (web, Services/AccessLink.service.ts) already had revoke calls and now hosts copied(). The existing allow-list entries /follow-ups/* and /appointments/* (auth.config.ts:6,9) cover the new paths (21-entry pin unchanged).
+- i18n keys messages.context.* live in the CORE dictionary (core.fr.ts/core.en.ts), like messages.title (core.en.ts:654) and thread.*, because the message-thread is shared by patient-detail and messages pages.
+
+### Open questions
+- Owner: should a RECEPTION regenerate of a clinician-issued link keep the old thread? Today the new link has opens_thread=false and closes that patient's thread (ticket default, not confirmed). Alternatively reception uses send-link only.
+- Owner: decision 1 alternative above (new empty thread context for reception-issued links).
+- Privacy officer: decision 2 above (legacy staff messages with no context).
+- Lead: the local DB (flyway max version 9) must be reset and the API restarted so V10 applies; then run the live /q/ messages check (reception link: no Messages tab, 404 on thread endpoints; clinician link: thread works) and the 390px walkthrough. Initial bundle has 0.37 kB of headroom, so keep any new UI lazy.

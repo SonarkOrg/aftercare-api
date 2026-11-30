@@ -24,9 +24,12 @@ public class PatientFileController {
     private final AuditService audit;
     private final DeskProbes probes;
     private final PrivacyGates gates;
+    private final StaffLimits limits;
 
     public PatientFileController(PatientService patientService, PatientFileService file, PatientContactService contacts,
-                                 ActorResolver actors, AuditService audit, DeskProbes probes, PrivacyGates gates) {
+                                 ActorResolver actors, AuditService audit, DeskProbes probes, PrivacyGates gates,
+                                 StaffLimits limits) {
+        this.limits = limits;
         this.probes = probes;
         this.gates = gates;
         this.patientService = patientService;
@@ -72,10 +75,14 @@ public class PatientFileController {
     }
 
     @PostMapping("/api/patients/{id:\\d+}/health-number/reveal")
-    public ResponseEntity<HealthNumberRevealDTO> reveal(@PathVariable Long id, @RequestBody RevealRequest body,
-                                                        @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<?> reveal(@PathVariable Long id, @RequestBody RevealRequest body,
+                                    @AuthenticationPrincipal Jwt jwt) {
+        Actor actor = actors.from(jwt);
+        // PRIV-A-05: a token is spent before anything is decrypted; a refusal writes no HEALTH_NUMBER_REVEALED row
+        var refused = limits.charge(actor, StaffLimiter.KIND_REVEAL, StaffLimits.REVEAL_MESSAGE);
+        if (refused.isPresent()) return refused.get();
         PatientFileService.Revealed result = file.reveal(id, body);
-        audit.recordAccess(actors.from(jwt), AuditAction.HEALTH_NUMBER_REVEALED, id, AuditResource.HEALTH_NUMBER, null,
+        audit.recordAccess(actor, AuditAction.HEALTH_NUMBER_REVEALED, id, AuditResource.HEALTH_NUMBER, null,
                 "reason: " + result.reason());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result.dto());
     }

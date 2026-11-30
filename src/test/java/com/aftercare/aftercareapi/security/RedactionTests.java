@@ -34,11 +34,11 @@ class RedactionTests extends IntegrationTest {
         mockMvc.perform(post("/api/public/q/" + f.get("accessCode").asText()).contentType(MediaType.APPLICATION_JSON)
                 .content(checkInBody(8, 38.4, true))).andExpect(status().isCreated());
 
-        JsonNode nurse = summaryOf(json(as(asRole(AccessRole.NURSE), get("/api/patients"))), p);
+        JsonNode nurse = summaryOf(json(as(asRole(AccessRole.NURSE), get("/api/patients?ids=" + p))).get("items"), p);
         assertFalse(nurse.get("activeFollowUp").isNull());
         assertTrue(nurse.get("unresolvedAlertCount").asInt() >= 1);
 
-        JsonNode reception = summaryOf(json(as(asRole(AccessRole.RECEPTION), get("/api/patients"))), p);
+        JsonNode reception = summaryOf(json(as(asRole(AccessRole.RECEPTION), get("/api/patients?ids=" + p))).get("items"), p);
         assertTrue(reception.has("activeFollowUp"));
         assertTrue(reception.get("activeFollowUp").isNull());
         assertTrue(reception.has("unresolvedAlertCount"));

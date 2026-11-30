@@ -24,14 +24,92 @@ class MigrationTests extends IntegrationTest {
     Flyway flyway;
 
     @Test
-    void v1ToV9AreAppliedSuccessfully() {
+    void v1ToV13AreAppliedSuccessfully() {
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
         for (MigrationInfo m : applied) {
             assertTrue(m.getState().isApplied() && !m.getState().isFailed(), m.getVersion() + " " + m.getState());
         }
         assertEquals(0, flyway.info().pending().length);
         assertEquals("baseline", applied.get(0).getDescription());
+    }
+
+    @Test
+    void v13CommunicationRegisterHolds() {
+        Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        String sql = "insert into communication_register (patient_id, communicated_on, nature, recipient_kind, recipient_name, purpose, "
+                + "justification, source, recorded_at, recorded_by_sub) values (999001, date '2026-10-01', ?, ?, 'Zzz-Test Destinataire', 'zzz purpose', 'zzz basis', ?, ?, 'zzz-v13-actor')";
+        for (String nature : List.of("WHOLE_FILE", "FILE_EXTRACT", "DOCUMENT", "QUESTIONNAIRE_ANSWERS", "MESSAGES", "APPOINTMENT_INFO", "CONTACT_DETAILS", "OTHER")) {
+            jdbc.update(sql, nature, "OTHER", "MANUAL", now);
+        }
+        for (String kind : List.of("HEALTH_PROFESSIONAL", "ORGANISME", "INSURER", "LAWYER", "COURT_OR_POLICE", "DELEGATE", "SUBCONTRACTOR", "OTHER")) {
+            jdbc.update(sql, "OTHER", kind, "MANUAL", now);
+        }
+        for (String source : List.of("MANUAL", "EXPORT", "DELEGATION", "SYSTEM")) {
+            jdbc.update(sql, "OTHER", "OTHER", source, now);
+        }
+        var n = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "BOGUS", "OTHER", "MANUAL", now));
+        assertTrue(n.getMessage().toLowerCase().contains("communication_register_nature_check"), n.getMessage());
+        var r = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "OTHER", "BOGUS", "MANUAL", now));
+        assertTrue(r.getMessage().toLowerCase().contains("communication_register_recipient_check"), r.getMessage());
+        var s = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "OTHER", "OTHER", "BOGUS", now));
+        assertTrue(s.getMessage().toLowerCase().contains("communication_register_source_check"), s.getMessage());
+        jdbc.update("delete from communication_register where recorded_by_sub = 'zzz-v13-actor'");
+
+        // the audit CHECKs know the new action and resource, and every enum value is still accepted
+        for (com.aftercare.aftercareapi.Enums.AuditAction action : com.aftercare.aftercareapi.Enums.AuditAction.values()) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v13-check', ?, 'ENDPOINT')", now, action.name());
+        }
+        for (com.aftercare.aftercareapi.Enums.AuditResource resource : com.aftercare.aftercareapi.Enums.AuditResource.values()) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v13-check', 'PATIENT_DATA_VIEWED', ?)", now, resource.name());
+        }
+        jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v13-check', 'COMMUNICATION_RECORDED', 'COMMUNICATION')", now);
+        jdbc.update("delete from audit_events where actor_sub = 'zzz-v13-check'");
+    }
+
+    @Test
+    void v12AuditActionsAndSecuritySignalsHold() {
+        Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        // every AuditAction value must be accepted by the CHECK (it is re-created from the enum list by hand)
+        for (com.aftercare.aftercareapi.Enums.AuditAction action : com.aftercare.aftercareapi.Enums.AuditAction.values()) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v12-check', ?, 'ENDPOINT')",
+                    now, action.name());
+        }
+        var bad = assertThrows(DataIntegrityViolationException.class,
+                () -> jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v12-check', 'BOGUS', 'ENDPOINT')", now));
+        assertTrue(bad.getMessage().toLowerCase().contains("audit_events_action_check"), bad.getMessage());
+        jdbc.update("delete from audit_events where actor_sub = 'zzz-v12-check'");
+
+        String sql = "insert into security_signals (signal_day, kind, actor_sub, actor_name, observed, threshold, created_at) "
+                + "values (date '2020-01-02', ?, 'zzz-v12-actor', 'Zzz-Test', 120, 80, ?)";
+        jdbc.update(sql, "DISTINCT_PATIENTS", now);
+        var dup = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "DISTINCT_PATIENTS", now));
+        assertTrue(dup.getMessage().toLowerCase().contains("uk_security_signals"), dup.getMessage());
+        var kind = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "BOGUS", now));
+        assertTrue(kind.getMessage().toLowerCase().contains("security_signals_kind_check"), kind.getMessage());
+        jdbc.update("delete from security_signals where actor_sub = 'zzz-v12-actor'");
+    }
+
+    @Test
+    void v11ConsentRegrantColumnsAndChecksHold() throws Exception {
+        long p = newPatient();
+        Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        String sql = "insert into notification_outbox (patient_id, channel, template_key, language, status, automated, attempts, "
+                + "next_attempt_at, created_at, created_by_sub, updated_at, recipient_enc) values (?, 'EMAIL', ?, 'FR', 'PENDING', false, 0, ?, ?, 'm', ?, 'x')";
+        jdbc.update(sql, p, "CONTACT_CHANGED_NOTICE", now, now, now);
+        var ex = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, p, "BOGUS", now, now, now));
+        assertTrue(ex.getMessage().toLowerCase().contains("notification_outbox_template_key_check"), ex.getMessage());
+        jdbc.update("insert into notification_outbox (patient_id, channel, template_key, language, status, automated, attempts, next_attempt_at, created_at, created_by_sub, updated_at) "
+                + "values (?, 'EMAIL', 'FOLLOW_UP_LINK', 'FR', 'PENDING', false, 0, ?, ?, 'm', ?)", p, now, now, now);
+        for (String action : List.of("CONTACT_CONSENT_REGRANTED", "CONTACT_CHANGE_NOTICE_QUEUED", "ACCESS_LINK_CODE_COPIED")) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', ?, 'PATIENT')", now, action);
+        }
+        assertEquals("SECOND_PERSON", jdbc.queryForObject("select consent_regrant_policy from clinic_settings limit 1", String.class));
+        var ex2 = assertThrows(DataIntegrityViolationException.class,
+                () -> jdbc.update("update clinic_settings set consent_regrant_policy = 'BOGUS'"));
+        assertTrue(ex2.getMessage().toLowerCase().contains("clinic_settings_consent_regrant_policy_check"), ex2.getMessage());
+        // these JDBC rows have no @Version value: never leave a PENDING one for another test's dispatcher run
+        jdbc.update("delete from notification_outbox where patient_id = ?", p);
     }
 
     private long followUpWithAlerts() throws Exception {
@@ -157,6 +235,56 @@ class MigrationTests extends IntegrationTest {
             assertTrue(rs.next());
             assertFalse(rs.getBoolean(1));
         }
+    }
+
+    @Test
+    void v10CopiesTheLinkContextOntoMessagesAndClosesReceptionLinksWhenUpgradingFromV9() throws Exception {
+        String url = "jdbc:h2:mem:v10link" + uniq() + ";MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH;DB_CLOSE_DELAY=-1";
+        String[] locations = {"classpath:db/migration/h2", "classpath:db/migration/common"};
+        Flyway.configure().dataSource(url, "sa", "").locations(locations).target("9").load().migrate();
+        try (var con = java.sql.DriverManager.getConnection(url, "sa", "")) {
+            var st = con.createStatement();
+            st.execute("SET REFERENTIAL_INTEGRITY FALSE"); // the links point at fake follow-up/appointment ids 77/88 (this in-memory DB is private to the test)
+            st.executeUpdate("insert into patients (first_name, last_name) values ('Zzz-Test', 'V10')");
+            st.executeUpdate("insert into staff_members (display_name, role, access_role, active, auth0subject, created_at, created_by_sub, updated_at, updated_by_sub, version) "
+                    + "values ('Zzz-Test reception', 'OTHER', 'RECEPTION', true, 'zzz|reception', now(), 'm', now(), 'm', 0)");
+            st.executeUpdate("insert into staff_members (display_name, role, access_role, active, auth0subject, created_at, created_by_sub, updated_at, updated_by_sub, version) "
+                    + "values ('Zzz-Test nurse', 'OTHER', 'NURSE', true, 'zzz|nurse', now(), 'm', now(), 'm', 0)");
+            st.executeUpdate("insert into patient_access_links (kind, code_hash, created_at, created_by) values ('FOLLOW_UP', '" + "a".repeat(64) + "', now(), 'zzz|reception')");
+            st.executeUpdate("insert into patient_access_links (kind, code_hash, created_at, created_by, follow_up_id) values ('FOLLOW_UP', '" + "b".repeat(64) + "', now(), 'zzz|nurse', 77)");
+            st.executeUpdate("insert into patient_access_links (kind, code_hash, created_at, created_by, appointment_id) values ('APPOINTMENT', '" + "c".repeat(64) + "', now(), 'system', 88)");
+            var rs = st.executeQuery("select id from patient_access_links order by id");
+            long[] ids = new long[3];
+            for (int i = 0; i < 3; i++) { assertTrue(rs.next()); ids[i] = rs.getLong(1); }
+            st.executeUpdate("insert into patient_messages (patient_id, sender, body, created_at, access_link_id) select id, 'PATIENT', 'zzz', now(), " + ids[1] + " from patients where last_name = 'V10'");
+            st.executeUpdate("insert into patient_messages (patient_id, sender, body, created_at, access_link_id) select id, 'PATIENT', 'zzz2', now(), " + ids[2] + " from patients where last_name = 'V10'");
+            st.executeUpdate("insert into patient_messages (patient_id, sender, body, created_at) select id, 'STAFF', 'zzz', now() from patients where last_name = 'V10'");
+            Flyway.configure().dataSource(url, "sa", "").locations(locations).load().migrate();
+            rs = st.executeQuery("select opens_thread from patient_access_links order by id");
+            assertTrue(rs.next()); assertFalse(rs.getBoolean(1), "reception link is closed");
+            assertTrue(rs.next()); assertTrue(rs.getBoolean(1), "nurse link opens the thread");
+            assertTrue(rs.next()); assertTrue(rs.getBoolean(1), "system link opens the thread");
+            rs = st.executeQuery("select sender, follow_up_id, appointment_id from patient_messages order by id");
+            assertTrue(rs.next());
+            assertEquals("PATIENT", rs.getString(1));
+            assertEquals(77L, rs.getLong(2), "follow-up link context is copied");
+            rs.getLong(3); assertTrue(rs.wasNull());
+            assertTrue(rs.next());
+            rs.getLong(2); assertTrue(rs.wasNull());
+            assertEquals(88L, rs.getLong(3), "appointment link context is copied");
+            assertTrue(rs.next());
+            rs.getLong(2); assertTrue(rs.wasNull(), "staff message keeps both contexts null");
+            rs.getLong(3); assertTrue(rs.wasNull());
+        }
+    }
+
+    @Test
+    void v10AuditCheckAcceptsTheCodeDisplayActions() {
+        java.sql.Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        for (String action : List.of("ACCESS_LINK_CODE_SHOWN", "ACCESS_LINK_CODE_COPIED", "ACCESS_LINK_REVOKED", "PRIVACY_GATE_CHANGED")) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'm', ?, 'ACCESS_LINK')", now, action);
+        }
+        assertEquals(Boolean.TRUE, jdbc.queryForObject("select count(*) > 0 from information_schema.columns where table_name = 'patient_access_links' and column_name = 'opens_thread'", Boolean.class));
     }
 
     @Test

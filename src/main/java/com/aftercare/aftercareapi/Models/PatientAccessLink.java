@@ -46,4 +46,8 @@ public class PatientAccessLink {
     /** AES-GCM ciphertext of the code (AAD = patient id), so messages can carry a working link. Never logged or serialized. */
     @Column(length = 512)
     private String codeEnc;
+    /** False for links issued by a request without CLINICAL_READ (reception): such a link never opens the message thread. */
+    @Builder.Default
+    @Column(nullable = false)
+    private boolean opensThread = true;
 }

@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-25 (`docs/compliance/README.md`, `efvp-produit.md` §10, §5.1, §5.4); risk R-51 (non-compliance) |
 | Severity / gate | Critical / Prod |
-| Status | todo |
+| Status | partly implemented (wave 3a): code and tests done; open decision on purge-with-file, commit sha, README/EFVP R-51 update and A-10 purge-list entry still missing |
 | Type | code |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged; PRIV-A-23 (page + non-admin reader). Hooks are called later by A-11 (export) and phase 3 (delegation). Privacy officer: whether art. 77 sends (host, SMTP relay, SMS provider) are entered — default **no**. |
@@ -137,3 +137,48 @@ Overlap with 1B (§11.7): **yes** — `AccessPolicy.java`, `AuditAction.java` (P
 - [PO] Where the register is kept and by whom (annex): this ticket makes the product able to hold it; the clinic may
   still keep paper entries for communications made outside the product.
 - Patient-facing view of the register (art. 18 self-service): phase 2 portal.
+
+## Open questions (fix round 1)
+
+- Delete-with-file purges the register rows (as this ticket specifies). Whether art. 265 history must outlive the file is an A-10 / privacy-officer decision; if yes, drop `purgeByPatientId` (the report join already tolerates a missing file).
+- `communication_register` is in no retention job yet: add it to the A-10 purge list; lead updates Status sha, docs/tickets/README.md and efvp-produit.md R-51/A-25 at commit.
+- `correctsId` ownership is checked in the service after the patient lookup, so it is not listed together with the other field errors (validation-before-lookup is kept on purpose).
+- Wording for a French reader / privacy officer: "Renseignements communiqués", "Personne mandatée".
+
+## Wave 3a build notes
+
+### What was built
+- Migration `V13__communications_register.sql` (communication_register table, 3 CHECKs, 2 indexes; audit action and resource CHECKs re-created with COMMUNICATION_RECORDED / COMMUNICATION). CHECK lists verified by script against AuditAction (74) and AuditResource (25).
+- `CommunicationRegisterService.record()` (`Propagation.MANDATORY`), `recordManual` (transactional wrapper for POST), `CommunicationRequestValidator` (all field errors at once), repository on the bare `Repository` interface (save, finders, `purgeByPatientId`), `CommunicationRegisterController` with GET/POST `/api/patients/*/communications` and GET `/api/reports/communications` (json/csv).
+- Shared `CsvWriter` (BOM, `;` for fr, `,` for en, formula guard), report charged to the A-05 list limit.
+- Patient delete calls `purgeByPatientId` (PatientService line 377).
+- Web: new `communications` tab in the patient file (CLINICAL_READ), drawer with correction, register tab and CSV on `/privacy`, enum keys fr/en.
+- Verification: backend 1617 run / 0 failures / 0 errors / 5 skipped (JdbcDbRoleInspectorPgTests); Karma 1583 SUCCESS; initial bundle 630.37 kB; i18n:check 0 findings; acceptance 1-10 pass.
+
+### Cut from scope
+- Monthly SYSTEM entry per provider (art. 77 sends to SMTP relay / SMS provider / host): ticket default is "not entered"; needs a privacy-officer/lawyer answer, so no job is built. SYSTEM exists in the CHECK so a later job needs no migration.
+- Hooks from A-11 (structured export) and phase-3 delegation (sources EXPORT/DELEGATION): those features do not exist; `record()` is MANDATORY-transaction callable so they can write in the same transaction later.
+- Patient-facing view of the register (art. 18 self-service): phase 2 portal.
+- Adding register tables to A-10's purge/destruction list beyond the explicit patient-delete purge: belongs to A-10 (README line 78); noted only.
+- Updating docs/compliance (efvp-produit.md R-51 / A-25 status, README engineering actions) and the README status column: done at the lead's commit step with the commit sha. The lead should also check the EFVP section 12 change-control list, since a new table of patient information is added.
+- Where the register is kept and by whom (clinic annex wording): privacy-officer decision; no policy invented.
+
+### Deviations from the ticket
+- Migration is V13 (V1..V12 exist); MigrationTests now `v1ToV13AreAppliedSuccessfully`.
+- Register endpoint line is UserController.java:48, not :34.
+- Matrix rows: patient rows follow `POST /api/patients/*/access-links/revoke` (A-06 landed); report row follows `GET /api/reports/summary` and precedes the security-signals rows.
+- A-02 shipped: patient GET audit is PATIENT_DATA_VIEWED, resource COMMUNICATION, detail `section=communications`.
+- A-24 is not built, so A-25 wrote the first CSV helper (shared CsvWriter); separator follows the staff uiLanguage.
+- Acceptance 4 vs 8 conflict resolved by a `@Modifying @Transactional` method named `purgeByPatientId` (not delete*); a reflection test pins the repository surface. deletePatientById still refuses with 409 when notes/documents/messages exist, so the purge runs only for otherwise empty files; register rows do not block deletion.
+- POST validation runs before the patient lookup (`{}` on 999999 gives 400; a valid body on 999999 gives 404). `correctsId` of another patient is a separate 400 after the patient lookup, not listed with the other field errors (no id-existence probe).
+- Web: a new `communications` tab (TABS/TAB_PERMISSION, CLINICAL_READ) instead of a card; `/privacy` got real tab state; enum keys needed 16 enum.commNature/commRecipient keys in fr+en plus audit.model.ts / enum-values.ts / enum.auditAction / enum.auditResource entries.
+- The report endpoint is charged to StaffLimits KIND_LIST (neutral default; the ticket is silent).
+
+### Open questions
+- Must art. 77 service-provider sends (SMTP relay, SMS provider, host) be entered in the register? (owner / privacy officer / lawyer)
+- Should register rows outlive an empty patient file? Currently they are purged with it (acceptance 8); this may conflict with R-51 because art. 265 and art. 18 concern who received the information. If yes, remove the one `purgeByPatientId` call (the report join is already a left join). Recorded in PRIV-A-10 line 170.
+- Is a new `communications` tab acceptable instead of an overview card? (one-line owner decision)
+- Should register rows block patient deletion? (default: no)
+- Where the register is kept and by whom (privacy officer).
+- French wording to confirm: "Renseignements communiqués", "Personne mandatée".
+- Not run: V13 on Postgres by the verifier and any live check on 8080 (running API is on an older Flyway version); the lead runs a throwaway Postgres V1..V13 check (database owned by aftercare) before commit.

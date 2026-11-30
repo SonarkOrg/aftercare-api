@@ -13,13 +13,19 @@ import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Pageable;
 
-public interface PatientRepository extends JpaRepository<Patient, Long> {
+public interface PatientRepository extends JpaRepository<Patient, Long>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<Patient> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Patient p where p.id = :id")
     Optional<Patient> findByIdForUpdate(@Param("id") Long id);
 
     Optional<Patient> findByEmail(String email);
+
+    /** Patients holding an ACTIVE-status follow-up (PRIV-A-03: the dashboard's missed-check-in KPIs need them even without a feed item). */
+    @Query("select p from Patient p where exists (select 1 from FollowUp f where f.patient = p "
+            + "and f.status = com.aftercare.aftercareapi.Enums.FollowUpStatus.ACTIVE)")
+    org.springframework.data.domain.Slice<Patient> findWithActiveFollowUp(Pageable pageable);
 
     // ---- front-desk lookups (phase 1B). Keys are upper-case letters and digits only, so no LIKE escaping is needed.
 

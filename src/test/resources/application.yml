@@ -37,6 +37,10 @@ aftercare:
     enabled: false          # tests call the jobs' runOnce() directly with a MutableClock
   rate-limit:
     enabled: false          # switched on only by PublicRateLimitTests
+  staff-limits:
+    reveals-per-hour: 0     # shared test subjects (frozen clock) would exhaust a bucket; StaffLimit*Tests switch them on
+    lists-per-hour: 0
+    denials-per-hour: 0
   questionnaires:
     location: classpath:questionnaires/*.json
   phi:

@@ -252,6 +252,9 @@ class QuickPatientTests extends DeskTestData {
         long id = p.get("id").asLong();
         Map<String, Object> row = jdbc.queryForMap("select contact_consent_updated_by_sub from patients where id = ?", id);
         assertEquals(sub, row.get("contact_consent_updated_by_sub"));
+        // A-45: a first collection at creation is not a contact change: no re-grant row, no notice to an "old" contact
+        assertEquals(0, (long) jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'CONTACT_CONSENT_REGRANTED'", Long.class, id));
+        assertEquals(0, (long) jdbc.queryForObject("select count(*) from notification_outbox where patient_id = ? and template_key = 'CONTACT_CHANGED_NOTICE'", Long.class, id));
         MvcResult bad = quick(body("Zzz-Test Consent", "Cons" + letters(), "1947-08-09", "\"contactConsent\":\"UNKNOWN\""));
         assertEquals(400, bad.getResponse().getStatus());
         assertTrue(json(bad).get("fieldErrors").has("contactConsent"));

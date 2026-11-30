@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-45 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.2, appendix A); risk R-43 (rank 3, 12 → 6) |
 | Severity / gate | Critical / Prod |
-| Status | desk part done (api 47fe83c, web a032fc2); rest: todo |
+| Status | partly implemented (wave 3a): live API role-matrix/consent flow and 390 px settings-radio checks not yet run (API on 8080 must restart to load V10/V11); commit A-44 (V10) before or with A-45 (V11) |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (V8 adds `patients.email_changed_at` / `phone_changed_at` stamped by `PatientService.update`). Privacy officer: which of the three EFVP options the clinic uses (setting below, safe default built) and the wording of the old-contact notice. |
@@ -171,3 +171,74 @@ Acceptance tests covered: 1, 2, 3, 6 (+29 d refused, +31 d allowed), 9, 10 (exis
 `ConsentRegrantTests` 8/8.
 Still todo: migration + stamp columns, `regrantBasis`, `CONFIRM_WITH_REASON` policy and settings, the old-contact notice
 (`CONTACT_CHANGED_NOTICE`, `recipient_enc`), basis select in the UI, tests 4-5, 7-8, 11 (rest).
+
+## Backend rest built (w3a, 2026-11-30; not committed; web part still todo)
+Verified against the code first; where the text above and the code disagree, the code was followed:
+- **Migration `V11__consent_regrant.sql`** (V7..V10 exist): `notification_outbox.recipient_enc`, `clinic_settings.consent_regrant_policy`
+  (default `SECOND_PERSON`, named CHECK), re-created `notification_outbox_template_key_check` (+`CONTACT_CHANGED_NOTICE`) and
+  `audit_events_action_check` (V10 list + `CONTACT_CONSENT_REGRANTED`, `CONTACT_CHANGE_NOTICE_QUEUED`). **No** `patients.contact_changed_by_sub` /
+  `contact_changed_at`: the audit-log rule already built is stricter than a last-changer stamp (a stamp would free the first changer after
+  someone else's later change, review S4).
+- `ConsentRegrantGuard.check(patient, target, actor, basis, confirmed, desk)` (new class, called by both `update` and `setConsent`):
+  same person inside the window: `SECOND_PERSON` (default) answers 409; `CONFIRM_WITH_REASON` needs `regrantBasis` (400 field error)
+  and `confirmed: true` (400 field error) and never at the desk. Another staff member inside the window needs `regrantBasis` on the
+  preferences screen (400 field error otherwise) and **no basis at the desk** (the desk has no basis field). Writes
+  `CONTACT_CONSENT_REGRANTED` (preferences screen only), detail `after=contact-change; basis=<B>; same-person=<bool>; from=<OLD>`.
+  `regrantBasis` is a String in `ContactPreferencesRequest` (parsed by `RegrantBasis.parse`) so an unknown word is a field error and not
+  "malformed body". `ContactConsentRequest` is unchanged.
+- Setting `consentRegrantPolicy` in `ClinicSettingsDTO` / `ClinicSettingsRequest` (null = unchanged, audited by field name, SETTINGS_MANAGE).
+- Notice to the old contact: `PatientService.update` captures the previous consent and old values; when the consent was GRANTED and the
+  e-mail/phone changed it calls `NotificationService.enqueueContactChangeNotice` AFTER `cancelPending` (which now also skips the notice).
+  The row has no follow-up/appointment, `automated = false` (not held by quiet hours), `recipient_enc` = PhiCrypto context
+  `outbox-recipient:<patientId>`. The dispatcher has its own branch before the consent check (explicit recipient, channel must be on,
+  no link) and renders `NotificationTemplates.contactChangedNotice` (clinic name, change date, clinic phone; never the new value, the name or
+  a link; French SMS GSM-7 without U+00A0). `recipient_enc` is nulled by `update()` whenever the status is not PENDING/SENDING.
+  Placeholder wording [PO]; the SMS is about two segments (accents é/è are GSM-7).
+- Differences from the text above: not "counted in the manual caps" (those are keyed by follow-up/appointment; only the hourly dispatcher
+  cap applies, and `countRecentForPatient` counts the notice toward the per-patient automated cap); RECEPTION does not see the notice
+  row in the message history (`listForPatient` hides non-appointment templates without CLINICAL_READ: question for the privacy officer).
+Open questions [PO]: window length (P30D), notice wording, whether to notify when the old consent was not GRANTED (default no), which
+policy each clinic uses, whether reception should see the notice row.
+Still todo: the web part (basis select, confirmation checkbox, settings radio, notice label, enum/audit labels), tests 11 (rest).
+
+## Fix round 1 (w3a, 2026-11-30; not committed)
+
+- Desk, second person after a contact change: now writes `CONTACT_CONSENT_REGRANTED` with `basis=DESK_UNSPECIFIED; same-person=false; from=<old>` (no basis field at the desk, but the re-grant is distinguishable from a first answer). OPEN QUESTION for the owner/privacy officer: should the desk ask for a basis too?
+- Notice date: e-mail shows the long localized date (fr-CA "30 novembre 2026", en-CA "November 30, 2026"); SMS keeps the numeric yyyy-MM-dd form (fr-CA/en-CA short form) because "ao\u00fbt" and "f\u00e9vrier" would force UCS-2.
+- Settings radios `.regrant-group .radio-row` now 44 px. Contact-change detection matches whole comma tokens, not substrings.
+- UI wording differs from the string table above (placeholder wording; the dictionaries are the source of truth: `pf.notif.regrant.*`, `settings.consentRegrant*`). Under CONFIRM_WITH_REASON the same person still gets two successive field errors (basis, then confirmed): accepted, the policy is not exposed to the client by design.
+- Tests added: desk re-grant audit row, SKIPPED notice erases recipient_enc, quick create with GRANTED writes no re-grant/notice row, notice date forms for all 12 months.
+
+## Wave 3a build notes
+
+### What was built
+Backend and web for the rest of A-45 (V11__consent_regrant.sql, ConsentRegrantGuard reading PATIENT_UPDATED audit rows, notice to the old contact, settings policy, web 409 text, basis select, settings radios). Verified: backend 1493 tests, 0 failures, 0 errors, 5 skipped (JdbcDbRoleInspectorPgTests, needs AFTERCARE_PG_ADMIN_*); Karma 1492/1492 in random order; initial bundle 649.86 kB (budget 650); i18n:check 0 findings. Acceptance tests 1-11 pass; the live API pass and the live 390 px check were not run.
+
+### Cut from scope
+- patients.contact_changed_by_sub and contact_changed_at columns (ticket changes 1-2): the shipped audit-log rule (ContactPreferencesService.checkRegrant, any change by the actor within aftercare.consent.regrant-window) is stricter than the ticket's last-changer stamp, and a stamp would reopen review finding S4. Window and actor come from PATIENT_UPDATED audit rows plus a new actor-less repository query. Revisit only if the guard must not depend on the audit log (retention purges audit_events after auditMonths, minimum 12, far longer than the 30-day window).
+- regrantBasis/confirmed on the desk PUT contact-consent: the ticket itself says the desk has no basis field; the desk keeps its first-answer rule and 409 for the person who changed the contact under both policies.
+- "Counted in the manual caps" for the notice: manual caps are keyed by follow_up_id/appointment_id which the notice does not have; only the hourly dispatcher cap applies. Needs a PO decision if a per-patient notice cap is wanted.
+- Showing the notice row to RECEPTION in the message history: the API hides non-appointment templates from roles without CLINICAL_READ (NotificationService.listForPatient); left as is, question for the privacy officer.
+- Third EFVP option (code sent to the old contact and read back): already out of scope in the ticket, needs the portal identity work.
+- Notice for an old contact whose consent was not GRANTED, window length, notice wording, and which policy a clinic uses: owner/privacy-officer decisions [PO]; neutral defaults built (no notice, P30D, SECOND_PERSON, placeholder text).
+- Phase 1C applied pre-visit proposals must call ConsentRegrantGuard when built (ticket out-of-scope bullet); only the guard class is prepared in A4.
+
+### Deviations from the ticket
+- "Current state" point 2 says the desk path still accepts GRANTED when consent was UNKNOWN/WITHDRAWN, and acceptance test 2 says "today: 200". Code already answers 409: ContactPreferencesService.checkRegrant (Services/notifications/ContactPreferencesService.java:138) is called from update (:72) and setConsent (:119); covered by ConsentRegrantTests.java:49-145. Only the Status line was current.
+- Ticket change 3 compares actor.sub() with a stored contact_changed_by_sub of the LAST change. Code blocks the actor if they made ANY e-mail/phone change in the window, read from PATIENT_UPDATED audit rows (AuditEventRepository.existsContactChangeBy; ContactPreferencesService.java:138-148), because a last-changer stamp would free the first changer after someone else's later change. The stamp columns are therefore not needed; Change sections 1-2 of this ticket are outdated.
+- Ticket test 4 says another staff member without regrantBasis gets 400. Code lets any other staff member grant with no basis (ContactPreferencesService.java:138-148); regrantBasis and confirmed do not exist on ContactPreferencesRequest or ContactConsentRequest.
+- Desk setConsent also answers 409 INVALID_STATE for any non-UNKNOWN current value and for a consent reset by system:contact-change (ContactPreferencesService.java:104-118), so a file reset by a contact change can never be re-granted at the desk, by anyone; consistent with "override in the preferences screen" but the ticket does not say so.
+- Migration: ticket says "V7 exists, 1B adds V8". Real state: V7..V10 exist (V10__link_scope.sql), so the new file is V11__consent_regrant.sql; MigrationTests pins v1ToV11. The audit CHECK list copied is the one in V10__link_scope.sql:17-45. audit_events.action is varchar(48); the new names (26 and 29 chars) fit.
+- Ticket change 4 says the dispatcher "uses recipient_enc when non-null". In NotificationDispatcher.process: line 188 cancels any row whose patient consent != GRANTED with NO_CONSENT (the notice is sent right after PatientService.update reset GRANTED to UNKNOWN, so it would always be CANCELLED); line 196 resolves the CURRENT contact; line 201 notApplicable() (:260) returns true for a row with neither follow_up_id nor appointment_id (SKIPPED); line 204 currentCode() is mandatory (LINK_UNAVAILABLE). The notice needs its own branch before these checks.
+- NotificationService.enqueue (:155) throws NO_CONSENT when consent != GRANTED and requires a stored link code, so the notice uses a dedicated enqueue method that still checks channel enabled and a valid old recipient.
+- Order in PatientService.update (:268-281): consent is reset at :268-276 and outboxRepository.cancelPending cancels every PENDING row of that channel at :280-281; the notice is enqueued after those calls and captures the previous consent and old values before :252-253 overwrite them.
+- Notice templates: ticket uses {date} and {clinicPhone}. NotificationTemplates.ALLOWED_PLACEHOLDERS allows only firstName, clinicName, link, clinicPhoneSentenceFr/En, and NotificationTemplatesTests.java:79 asserts the used set EQUALS the allowed set. The notice has its own render path, a new "changeDate" placeholder and a reuse of clinicPhoneSentence.
+- Consent UI is in components/patient-file/patient-notifications/patient-notifications.component.ts (not patient-contacts); desk UI is components/front-desk/fix-panel.
+- i18n keys renamed with scope prefixes: pf.notif.regrant.* (patientFile) and settings.consentRegrant* (pages), instead of consent.regrant.*. The 409 text by code (ERROR_CODE_KEYS.SECOND_PERSON_REQUIRED) was already done.
+- ClinicSettingsDTO and ClinicSettingsRequest are positional records; the request member is nullable (null = unchanged). SettingsNotificationsRetentionTests and web ClinicSettings fixtures were updated.
+- Web NotificationTemplate union (models/notification.model.ts:4) is closed and gained the new value plus an enum label key; NotificationService.listForPatient hides the notice from roles without CLINICAL_READ.
+
+### Open questions
+- Desk basis (currently DESK_UNSPECIFIED), the 30-day window, notice wording, notifying when the old consent was not GRANTED, whether RECEPTION sees the notice row, and the ISO date in the French SMS: privacy officer / owner.
+- Whether a per-patient cap on the notice is wanted.
+- Remaining before "implemented": live RECEPTION/NURSE/ADMIN pass over PUT contact-preferences, PUT contact-consent, the settings PUT and a send-link after the API restart (fresh staff sub, obviously fake data); the 390 px radio check; commit A-44 before or with A-45 (V11 repeats V10's audit CHECK values, never push V11 alone).

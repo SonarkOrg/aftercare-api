@@ -1,6 +1,8 @@
 package com.aftercare.aftercareapi.Services;
 
 import com.aftercare.aftercareapi.Enums.AccessLinkKind;
+import com.aftercare.aftercareapi.Enums.Permission;
+import com.aftercare.aftercareapi.config.security.CurrentStaff;
 import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Models.Appointment;
 import com.aftercare.aftercareapi.Models.FollowUp;
@@ -145,10 +147,20 @@ public class AccessLinkService {
     @Transactional(readOnly = true)
     public PatientAccessLink usableThreadLink(String code) {
         PatientAccessLink link = usableLink(code);
-        if (link.getAppointment() != null && !AppointmentService.threadOpenViaLink(link.getAppointment(), Instant.now(clock))) {
+        if (!link.isOpensThread() || !threadOpen(link)) {
             throw notFound();
         }
         return link;
+    }
+
+    /** Time rule of the thread for a usable link: an appointment link opens it only until the start time. */
+    boolean threadOpen(PatientAccessLink link) {
+        return link.getAppointment() == null || AppointmentService.threadOpenViaLink(link.getAppointment(), Instant.now(clock));
+    }
+
+    /** True when the page may show the Messages tab for this (usable) link. */
+    public boolean messagesEnabled(PatientAccessLink link) {
+        return link.isOpensThread() && threadOpen(link);
     }
 
     static ApiException notFound() {
@@ -269,6 +281,8 @@ public class AccessLinkService {
                 .codeEnc(crypto.encryptWithContext(code, codeContext(patientId)))
                 .createdAt(Instant.now(clock))
                 .createdBy(actor)
+                // PRIV-A-44: a code issued by a staff request without CLINICAL_READ (reception) never opens the thread
+                .opensThread(!CurrentStaff.inStaffRequest() || CurrentStaff.has(Permission.CLINICAL_READ))
                 .build());
     }
 }

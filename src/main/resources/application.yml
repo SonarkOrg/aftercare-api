@@ -144,6 +144,16 @@ aftercare:
     # per staff member, per API instance (the effective limit is the value times the number of instances); 0 disables
     card-lookups-per-hour: 120
     searches-per-hour: 300
+  staff-limits:
+    # PRIV-A-05: per staff member, per API instance (the effective limit is the value times the number of instances); 0 disables.
+    # The refill is value/60 per minute, at least 1, so 20 reveals per hour refill 1 per minute.
+    reveals-per-hour: 20
+    lists-per-hour: 600
+    denials-per-hour: 30
+  security-signals:
+    # PRIV-A-05 daily summary thresholds (vendor defaults for a small clinic; the privacy officer sets the clinic's own).
+    distinct-patients-per-day: 80
+    reveals-per-day: 10
   questionnaires:
     location: classpath:questionnaires/*.json
   phi:

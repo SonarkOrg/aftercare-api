@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 public record PublicSessionDTO(String kind, boolean submitted, JsonNode questionnaire, CheckInInfo checkIn,
-                               AppointmentInfo appointment) {
+                               AppointmentInfo appointment, boolean messagesEnabled) {
 
     public record CheckInInfo(LocalDate checkInDate, LocalDate followUpEndDate) {
     }

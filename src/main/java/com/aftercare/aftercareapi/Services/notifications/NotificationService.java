@@ -20,6 +20,7 @@ import com.aftercare.aftercareapi.Services.AppointmentService;
 import com.aftercare.aftercareapi.Services.AuditService;
 import com.aftercare.aftercareapi.Services.ClinicSettingsService;
 import com.aftercare.aftercareapi.Services.FollowUpService;
+import com.aftercare.aftercareapi.Services.PhiCrypto;
 import com.aftercare.aftercareapi.config.NotificationProperties;
 import com.aftercare.aftercareapi.config.security.CurrentStaff;
 import org.slf4j.Logger;
@@ -72,11 +73,13 @@ public class NotificationService {
     private final NotificationProperties props;
     private final Clock clock;
     private final TransactionTemplate newTx;
+    private final PhiCrypto crypto;
 
     public NotificationService(NotificationOutboxRepository outbox, PatientRepository patients, FollowUpRepository followUps,
                                AppointmentRepository appointments, AccessLinkService links, ClinicSettingsService settings,
                                AuditService audit, NotificationProperties props, Clock clock,
-                               PlatformTransactionManager txManager) {
+                               PlatformTransactionManager txManager, PhiCrypto crypto) {
+        this.crypto = crypto;
         this.outbox = outbox;
         this.patients = patients;
         this.followUps = followUps;
@@ -142,6 +145,57 @@ public class NotificationService {
             log.debug("Automated notification not enqueued ({})", e.getClass().getSimpleName());
             return false;
         }
+    }
+
+    // ---- notice to the old contact (PRIV-A-45)
+
+    /** Context that binds the encrypted explicit recipient to its patient. */
+    public static String recipientContext(long patientId) {
+        return "outbox-recipient:" + patientId;
+    }
+
+    /**
+     * Queues the notice that tells the OLD e-mail or phone that the contact details of the file changed. The caller decides
+     * whether one is due (consent was GRANTED); this method only checks that the channel is enabled and that the old value
+     * is a usable recipient. The row has no follow-up or appointment, is not automated (sent at once, not held by quiet
+     * hours) and carries the old value encrypted in {@code recipient_enc}; it is nulled when the row is final. Joins the
+     * caller's transaction.
+     *
+     * @return true when a row was queued
+     */
+    @Transactional
+    public boolean enqueueContactChangeNotice(long patientId, NotificationChannel channel, String oldValue, Actor actor) {
+        Patient p = patients.findById(patientId).orElse(null);
+        if (p == null || oldValue == null || oldValue.isBlank()) {
+            return false;
+        }
+        Optional<String> recipient = channel == NotificationChannel.EMAIL ? Recipients.email(oldValue) : Recipients.phoneE164(oldValue);
+        ClinicSettings cfg = settings.current();
+        boolean off = channel == NotificationChannel.EMAIL ? props.email().isOff() : props.sms().isOff();
+        boolean enabled = !off && (channel == NotificationChannel.EMAIL ? cfg.isEmailEnabled() : cfg.isSmsEnabled());
+        if (recipient.isEmpty() || !enabled) {
+            return false;
+        }
+        Instant now = Instant.now(clock);
+        NotificationOutbox row = new NotificationOutbox();
+        row.setPatientId(patientId);
+        row.setChannel(channel);
+        row.setTemplate(NotificationTemplate.CONTACT_CHANGED_NOTICE);
+        row.setLanguage(p.getPreferredLanguage() != null ? p.getPreferredLanguage() : cfg.getDefaultLanguage());
+        row.setStatus(NotificationStatus.PENDING);
+        row.setAutomated(false);
+        row.setDedupeKey("CCN:" + patientId + ":" + channel + ":" + java.util.UUID.randomUUID());
+        row.setAttempts(0);
+        row.setNextAttemptAt(now);
+        row.setCreatedAt(now);
+        row.setUpdatedAt(now);
+        row.setCreatedBySub(actor == null ? SYSTEM_SUB : actor.sub());
+        row.setCreatedByName(actor == null ? null : actor.name());
+        row.setRecipientEnc(crypto.encryptWithContext(recipient.get(), recipientContext(patientId)));
+        row = outbox.saveAndFlush(row);
+        audit.recordChange(actor, AuditAction.CONTACT_CHANGE_NOTICE_QUEUED, patientId, AuditResource.NOTIFICATION, row.getId(),
+                "channel=" + channel);
+        return true;
     }
 
     // ---- core

@@ -166,7 +166,7 @@ class SettingsNotificationsRetentionTests extends IntegrationTest {
         // the clinic DTO grew only by the two PRIV-A-17 collection switches
         JsonNode c = json(as(asRole(AccessRole.NURSE), get("/api/settings/clinic")));
         assertEquals(java.util.List.of("name", "addressLine", "city", "province", "postalCode", "phone", "defaultLanguage",
-                "notifySeverities", "updatedAt", "updatedByName", "collectGender", "collectAddress"), fieldNames(c));
+                "notifySeverities", "updatedAt", "updatedByName", "collectGender", "collectAddress", "consentRegrantPolicy"), fieldNames(c));
     }
 
     private static java.util.List<String> fieldNames(JsonNode n) {

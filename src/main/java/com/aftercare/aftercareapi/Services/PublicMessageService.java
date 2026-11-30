@@ -60,18 +60,18 @@ public class PublicMessageService {
         PatientAccessLink link = accessLinks.usableThreadLink(code);
         MessageService.checkWindow(before, limit);
         Long patientId = patientId(link);
-        MessageService.Window w = staffMessages.window(patientId, before, limit);
+        MessageService.Window w = staffMessages.windowInContext(patientId, followUpIdOf(link), appointmentIdOf(link), before, limit);
         // PRIV-A-02: every page of the thread, throttled per link like the open
         audit.recordLinkEvent(link.getId(), AuditAction.LINK_THREAD_VIEWED, patientId, AuditResource.MESSAGE, null, true);
         return new PublicThreadDTO(settings.clinicName(), settings.clinicPhone(),
-                w.items().stream().map(this::toDto).toList(), w.hasMore(), messages.countUnreadByPatient(patientId));
+                w.items().stream().map(this::toDto).toList(), w.hasMore(), unreadOf(link, patientId));
     }
 
     /** Count only: no content, no clinic data. Same 404 as every other public call for an unusable code. */
     @Transactional(readOnly = true)
     public PublicUnreadCountDTO unreadCount(String code) {
         PatientAccessLink link = accessLinks.usableThreadLink(code);
-        return new PublicUnreadCountDTO(messages.countUnreadByPatient(patientId(link)));
+        return new PublicUnreadCountDTO(unreadOf(link, patientId(link)));
     }
 
     @Transactional
@@ -93,6 +93,8 @@ public class PublicMessageService {
         m.setBody(body);
         m.setCreatedAt(now);
         m.setAccessLinkId(link.getId());
+        m.setFollowUpId(followUpIdOf(link));
+        m.setAppointmentId(appointmentIdOf(link));
         m = messages.saveAndFlush(m);
         activity.record(patientId, ActivityKind.MESSAGE_FROM_PATIENT, now, ActorType.PATIENT, null, null, m.getId(), null,
                 Texts.preview(body), Texts.preview(body));
@@ -106,7 +108,25 @@ public class PublicMessageService {
     public void markRead(String code, MarkReadRequest req) {
         PatientAccessLink link = accessLinks.usableThreadLink(code);
         long upTo = MessageService.upToId(req);
-        messages.markReadByPatient(patientId(link), upTo, Instant.now(clock));
+        Instant now = Instant.now(clock);
+        if (followUpIdOf(link) != null) {
+            messages.markReadByPatientAndFollowUp(patientId(link), followUpIdOf(link), upTo, now);
+        } else {
+            messages.markReadByPatientAndAppointment(patientId(link), appointmentIdOf(link), upTo, now);
+        }
+    }
+
+    private static Long followUpIdOf(PatientAccessLink link) {
+        return link.getFollowUp() != null ? link.getFollowUp().getId() : null;
+    }
+
+    private static Long appointmentIdOf(PatientAccessLink link) {
+        return link.getAppointment() != null ? link.getAppointment().getId() : null;
+    }
+
+    private long unreadOf(PatientAccessLink link, Long patientId) {
+        return followUpIdOf(link) != null ? messages.countUnreadByPatientAndFollowUp(patientId, followUpIdOf(link))
+                : messages.countUnreadByPatientAndAppointment(patientId, appointmentIdOf(link));
     }
 
     private static Long patientId(PatientAccessLink link) {

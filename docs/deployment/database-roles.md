@@ -42,3 +42,4 @@ Notes:
 - If you prefer to run Flyway as a one-shot job, set `spring.flyway.enabled=false` for the runtime instance;
   the default is in-app migration with `FLYWAY_USER`.
 - Do not copy `docker-compose.yml`'s `POSTGRES_USER` setup to a deployment: that role is a superuser.
+- Each clinic has its own database, roles and key: see `docs/deployment/per-clinic-model.md` (PRIV-A-50).

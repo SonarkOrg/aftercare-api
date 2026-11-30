@@ -32,8 +32,19 @@ class ConsentRegrantTests extends IntegrationTest {
     }
 
     private MvcResult prefs(long p, String value, AccessRole role) throws Exception {
+        return prefs(p, value, role, "");
+    }
+
+    /** {@code extra} is raw JSON members such as {@code ,"regrantBasis":"PATIENT_IN_PERSON"}. */
+    private MvcResult prefs(long p, String value, AccessRole role, String extra) throws Exception {
         return as(asRole(role), put("/api/patients/" + p + "/contact-preferences").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"" + value + "\"}"));
+                .content("{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"" + value + "\"" + extra + "}"));
+    }
+
+    private static final String IN_PERSON = ",\"regrantBasis\":\"PATIENT_IN_PERSON\"";
+
+    private long regrantedRows(long p) {
+        return jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'CONTACT_CONSENT_REGRANTED'", Long.class, p);
     }
 
     private String consentOf(long p) throws Exception {
@@ -52,7 +63,7 @@ class ConsentRegrantTests extends IntegrationTest {
         long p = newPatient();
         consent(p, "GRANTED", "EMAIL", null);
         long ap = newAppointment(p, "GENERAL_CONSULT", "ORTHOPEDIC_SURGERY", "2026-10-28T09:00:00").get("appointment").get("id").asLong();
-        long outboxBefore = jdbc.queryForObject("select count(*) from notification_outbox where patient_id = ?", Long.class, p);
+        long outboxBefore = jdbc.queryForObject("select count(*) from notification_outbox where patient_id = ? and template_key <> 'CONTACT_CHANGED_NOTICE'", Long.class, p);
         changeContact(p, AccessRole.RECEPTION, "zz-redirect@example.com", "514-555-0100");
         assertEquals("UNKNOWN", consentOf(p));
 
@@ -62,7 +73,7 @@ class ConsentRegrantTests extends IntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content("{\"channel\":\"EMAIL\"}"));
         assertEquals(409, send.getResponse().getStatus());
         assertEquals("NO_CONSENT", json(send).get("error").asText());
-        assertEquals(outboxBefore, (long) jdbc.queryForObject("select count(*) from notification_outbox where patient_id = ?", Long.class, p));
+        assertEquals(outboxBefore, (long) jdbc.queryForObject("select count(*) from notification_outbox where patient_id = ? and template_key <> 'CONTACT_CHANGED_NOTICE'", Long.class, p));
     }
 
     @Test
@@ -93,10 +104,113 @@ class ConsentRegrantTests extends IntegrationTest {
         for (boolean desk : new boolean[]{true, false}) {
             long p = newPatient();
             changeContact(p, AccessRole.RECEPTION, "zz-other-" + desk + "@example.com", "514-555-0100");
-            MvcResult r = desk ? deskConsent(p, "GRANTED", AccessRole.NURSE) : prefs(p, "GRANTED", AccessRole.NURSE);
+            MvcResult r = desk ? deskConsent(p, "GRANTED", AccessRole.NURSE) : prefs(p, "GRANTED", AccessRole.NURSE, IN_PERSON);
             assertEquals(200, r.getResponse().getStatus(), r.getResponse().getContentAsString());
             assertEquals("GRANTED", consentOf(p));
+            if (desk) {
+                // review finding: the desk re-grant after a contact change must be told apart from a first answer
+                assertEquals(1, regrantedRows(p));
+                assertEquals("after=contact-change; basis=DESK_UNSPECIFIED; same-person=false; from=UNKNOWN", jdbc.queryForObject(
+                        "select detail from audit_events where patient_id = ? and action = 'CONTACT_CONSENT_REGRANTED'", String.class, p));
+            }
         }
+    }
+
+    @Test
+    void aDeskFirstAnswerWithNoContactChangeWritesNoRegrantRow() throws Exception {
+        long p = newPatient();
+        assertEquals(200, deskConsent(p, "GRANTED", AccessRole.NURSE).getResponse().getStatus());
+        assertEquals(0, regrantedRows(p));
+    }
+
+    @Test
+    void anotherStaffMemberNeedsABasisInThePreferencesAndTheRegrantIsAudited() throws Exception {
+        long p = newPatient();
+        changeContact(p, AccessRole.RECEPTION, "zz-basis@example.com", "514-555-0100");
+        MvcResult none = prefs(p, "GRANTED", AccessRole.NURSE);
+        assertEquals(400, none.getResponse().getStatus(), none.getResponse().getContentAsString());
+        assertTrue(json(none).get("fieldErrors").has("regrantBasis"));
+        assertEquals("UNKNOWN", consentOf(p));
+        assertEquals(0, regrantedRows(p));
+
+        MvcResult ok = prefs(p, "GRANTED", AccessRole.NURSE, IN_PERSON);
+        assertEquals(200, ok.getResponse().getStatus(), ok.getResponse().getContentAsString());
+        assertEquals("GRANTED", consentOf(p));
+        assertEquals(1, regrantedRows(p));
+        assertEquals("after=contact-change; basis=PATIENT_IN_PERSON; same-person=false; from=UNKNOWN", jdbc.queryForObject(
+                "select detail from audit_events where patient_id = ? and action = 'CONTACT_CONSENT_REGRANTED'", String.class, p));
+        assertEquals(SUB_NURSE, jdbc.queryForObject(
+                "select actor_sub from audit_events where patient_id = ? and action = 'CONTACT_CONSENT_REGRANTED'", String.class, p));
+    }
+
+    @Test
+    void theLinkCanBeSentOnceAnotherPersonRecordedTheConsent() throws Exception {
+        settings(true, false);
+        long p = newPatient();
+        long ap = newAppointment(p, "GENERAL_CONSULT", "ORTHOPEDIC_SURGERY", "2026-10-28T09:00:00").get("appointment").get("id").asLong();
+        changeContact(p, AccessRole.RECEPTION, "zz-sendok@example.com", "514-555-0100");
+        assertEquals(200, prefs(p, "GRANTED", AccessRole.NURSE, IN_PERSON).getResponse().getStatus());
+        MvcResult send = as(asRole(AccessRole.RECEPTION), post("/api/appointments/" + ap + "/send-link")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"channel\":\"EMAIL\"}"));
+        assertEquals(202, send.getResponse().getStatus(), send.getResponse().getContentAsString());
+    }
+
+    @Test
+    void noBasisIsNeededOutsideTheWindowOrWithoutAContactChangeAndTheDeskWritesNoRegrantRow() throws Exception {
+        long p = newPatient();
+        assertEquals(200, prefs(p, "GRANTED", AccessRole.NURSE).getResponse().getStatus(), "no contact change on file");
+        assertEquals(0, regrantedRows(p));
+
+        long q = newPatient();
+        changeContact(q, AccessRole.RECEPTION, "zz-late@example.com", "514-555-0100");
+        clock.plus(Duration.ofDays(31));
+        assertEquals(200, prefs(q, "GRANTED", AccessRole.NURSE).getResponse().getStatus(), "outside the window");
+        assertEquals(0, regrantedRows(q));
+
+        long d = newPatient();
+        changeContact(d, AccessRole.RECEPTION, "zz-desk@example.com", "514-555-0100");
+        assertEquals(200, deskConsent(d, "GRANTED", AccessRole.NURSE).getResponse().getStatus());
+        assertEquals(1, regrantedRows(d), "the desk has no basis field but writes a re-grant row (DESK_UNSPECIFIED)");
+    }
+
+    @Test
+    void confirmWithReasonLetsTheSamePersonProceedWithABasisAndASecondConfirmation() throws Exception {
+        jdbc.update("update clinic_settings set consent_regrant_policy = 'CONFIRM_WITH_REASON'");
+        try {
+            long p = newPatient();
+            changeContact(p, AccessRole.RECEPTION, "zz-confirm@example.com", "514-555-0100");
+            MvcResult noBasis = prefs(p, "GRANTED", AccessRole.RECEPTION);
+            assertEquals(400, noBasis.getResponse().getStatus());
+            assertTrue(json(noBasis).get("fieldErrors").has("regrantBasis"));
+            MvcResult notConfirmed = prefs(p, "GRANTED", AccessRole.RECEPTION, IN_PERSON + ",\"confirmed\":false");
+            assertEquals(400, notConfirmed.getResponse().getStatus());
+            assertTrue(json(notConfirmed).get("fieldErrors").has("confirmed"));
+            assertEquals("UNKNOWN", consentOf(p));
+            assertEquals(0, regrantedRows(p));
+
+            MvcResult ok = prefs(p, "GRANTED", AccessRole.RECEPTION, IN_PERSON + ",\"confirmed\":true");
+            assertEquals(200, ok.getResponse().getStatus(), ok.getResponse().getContentAsString());
+            assertEquals("GRANTED", consentOf(p));
+            assertEquals("after=contact-change; basis=PATIENT_IN_PERSON; same-person=true; from=UNKNOWN", jdbc.queryForObject(
+                    "select detail from audit_events where patient_id = ? and action = 'CONTACT_CONSENT_REGRANTED'", String.class, p));
+
+            // the desk shortcut has no basis field: still refused for the person who changed the contact
+            long d = newPatient();
+            changeContact(d, AccessRole.RECEPTION, "zz-confirm-desk@example.com", "514-555-0100");
+            assertSamePerson(deskConsent(d, "GRANTED", AccessRole.RECEPTION));
+            // another person is unaffected by the policy: a basis is enough, no confirmation
+            assertEquals(200, prefs(d, "GRANTED", AccessRole.NURSE, IN_PERSON).getResponse().getStatus());
+        } finally {
+            jdbc.update("update clinic_settings set consent_regrant_policy = 'SECOND_PERSON'");
+        }
+    }
+
+    @Test
+    void theDefaultPolicyIgnoresConfirmedAndStillRefusesTheSamePerson() throws Exception {
+        long p = newPatient();
+        changeContact(p, AccessRole.RECEPTION, "zz-secondperson@example.com", "514-555-0100");
+        assertSamePerson(prefs(p, "GRANTED", AccessRole.RECEPTION, IN_PERSON + ",\"confirmed\":true"));
+        assertEquals("UNKNOWN", consentOf(p));
     }
 
     @Test

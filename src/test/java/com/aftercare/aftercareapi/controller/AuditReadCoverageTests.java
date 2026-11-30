@@ -78,13 +78,30 @@ class AuditReadCoverageTests extends IntegrationTest {
         RequestPostProcessor who = receptionist(sub);
         MvcResult r = mockMvc.perform(get("/api/patients").with(who)).andReturn();
         assertEquals(200, r.getResponse().getStatus());
-        int returned = json(r).size();
+        int returned = json(r).get("items").size();
         assertTrue(returned >= 1);
         assertEquals(returned, actions(sub, "PATIENT_LIST_VIEWED"));
         assertEquals(returned, count("select count(distinct patient_id) from audit_events where actor_sub = ? and action = 'PATIENT_LIST_VIEWED' "
                 + "and detail = 'list=patients' and resource_type = 'PATIENT' and actor_role = 'RECEPTION'", sub));
         assertEquals(200, mockMvc.perform(get("/api/patients").with(who)).andReturn().getResponse().getStatus());
         assertEquals(returned, actions(sub, "PATIENT_LIST_VIEWED"), "a second call writes nothing");
+    }
+
+    @Test
+    void aPageWithNoRowAndASearchPageAreAudited() throws Exception {
+        long p = newPatientMinimal("Zzz-Test-" + uniqueSuffix(), "Zzzaudit" + uniqueSuffix().replaceAll("[0-9]", "q"));
+        String sub = "test|list-empty-" + uniq();
+        RequestPostProcessor who = receptionist(sub);
+        MvcResult none = mockMvc.perform(get("/api/patients").param("q", "zzzznomatchzzzz").with(who)).andReturn();
+        assertEquals(200, none.getResponse().getStatus());
+        assertEquals(0, json(none).get("items").size());
+        assertEquals(0, actions(sub, "PATIENT_LIST_VIEWED"), "an empty page writes nothing");
+        // a search that returns the patient writes a row for exactly the returned ids
+        String last = jdbc.queryForObject("select last_name from patients where id = ?", String.class, p);
+        MvcResult hit = mockMvc.perform(get("/api/patients").param("q", last).with(who)).andReturn();
+        assertEquals(1, json(hit).get("items").size());
+        assertEquals(1, actions(sub, "PATIENT_LIST_VIEWED"));
+        assertEquals(1, count("select count(*) from audit_events where actor_sub = ? and action = 'PATIENT_LIST_VIEWED' and patient_id = ?", sub, p));
     }
 
     @Test
@@ -196,7 +213,9 @@ class AuditReadCoverageTests extends IntegrationTest {
         assertEquals("source=create", jdbc.queryForObject("select detail from audit_events where patient_id = ? and action = 'ACCESS_LINK_ISSUED'",
                 String.class, p));
         assertEquals(200, call(post("/api/follow-ups/" + id + "/access-code")).getResponse().getStatus());
-        assertEquals(1L, count("select count(*) from audit_events where patient_id = ? and detail = 'source=regenerate'", p));
+        assertEquals(1L, count("select count(*) from audit_events where patient_id = ? and action = 'ACCESS_LINK_ISSUED' and detail = 'source=regenerate'", p));
+        // PRIV-A-44: the response that carries the code writes its own row
+        assertEquals(2L, count("select count(*) from audit_events where patient_id = ? and action = 'ACCESS_LINK_CODE_SHOWN'", p));
         assertEquals(200, call(post("/api/follow-ups/" + id + "/close")).getResponse().getStatus());
         assertEquals(1, auditCount(p, "FOLLOW_UP_CLOSED"));
         assertEquals("FOLLOW_UP", jdbc.queryForObject("select resource_type from audit_events where patient_id = ? and action = 'FOLLOW_UP_CLOSED'",

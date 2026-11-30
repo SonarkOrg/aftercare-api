@@ -167,3 +167,4 @@ AccessPolicy rows (insert in `AccessPolicy.RULES` and `AccessMatrix.ROWS` at the
 - Backups: retention aligned with the clinic's periods is A-08 (ops).
 - 1C/phase-2/3 tables (`appointment_previsits`, `patient_change_requests`, portal sessions/challenges/invites) must
   add themselves to both the purge and the destroy path when they are built (spec revision for each phase).
+- A-25 `communication_register` (V13) must be added to the retention purge AND the destroy path. Open decision (PO / privacy officer): whether art. 265 history outlives the destroyed file; build default of A-25 = purged with an empty-file delete (`purgeByPatientId`), drop that call if the rows must stay.

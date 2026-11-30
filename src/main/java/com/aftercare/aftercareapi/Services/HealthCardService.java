@@ -41,6 +41,8 @@ public class HealthCardService {
     public static final String SOURCE_CLINICAL = "CLINICAL";
     private static final Duration UNDO_WINDOW = Duration.ofMinutes(10);
     static final String REPLACED_DETAIL = "source=desk; replaced=parent-card";
+    /** DESK-01: the desk confirmed replacing a different number (no number, mask or hash in the detail). */
+    static final String CONFIRMED_REPLACE_DETAIL = "replaced; source=desk; confirmed";
     private static final Logger log = LoggerFactory.getLogger(HealthCardService.class);
 
     private final PatientRepository patients;
@@ -111,12 +113,20 @@ public class HealthCardService {
                     boolean infant = p.getHealthNumberSharedReason() == SharedCardReason.PARENT_CARD_CHILD_UNDER_1
                             && HealthNumbers.consistentWithBirthDate(normalized, p.getDateOfBirth())
                             && guard.holders(normalized, p.getId()).isEmpty();
-                    if (!infant) {
+                    boolean confirmed = !infant && Boolean.TRUE.equals(req.confirmReplace());
+                    if (!infant && !confirmed) {
                         throw ApiException.conflict(HEALTH_NUMBER_MISMATCH, "A different health number is on file");
+                    }
+                    if (confirmed) {
+                        // DESK-01: another file holding the number still blocks, and a shared reason is not honoured on a replace
+                        List<Patient> holders = guard.holders(normalized, p.getId());
+                        if (!holders.isEmpty()) {
+                            throw guard.inUse(holders);
+                        }
                     }
                     storeNumber(p, normalized, SOURCE_DESK, null, actor, now);
                     audit.recordChange(actor, AuditAction.HEALTH_NUMBER_SET, patientId, AuditResource.HEALTH_NUMBER, null,
-                            REPLACED_DETAIL);
+                            confirmed ? CONFIRMED_REPLACE_DETAIL : REPLACED_DETAIL);
                 }
             } else {
                 List<Patient> holders = guard.holders(normalized, p.getId());
@@ -161,6 +171,11 @@ public class HealthCardService {
         if (auditEvents.existsByPatientIdAndActionAndDetailAndOccurredAtGreaterThanEqual(patientId, AuditAction.HEALTH_NUMBER_SET,
                 REPLACED_DETAIL, p.getHealthNumberSetAt())) {
             throw ApiException.invalidState("This card replaced the parent card; a clinician can correct the number");
+        }
+        // DESK-01: the number it replaced is gone by design, so clearing would leave the file without any number
+        if (auditEvents.existsByPatientIdAndActionAndDetailAndOccurredAtGreaterThanEqual(patientId, AuditAction.HEALTH_NUMBER_SET,
+                CONFIRMED_REPLACE_DETAIL, p.getHealthNumberSetAt())) {
+            throw ApiException.invalidState("This card replaced the number on file; a clinician can correct the number");
         }
         clearNumber(p);
         p.setHealthCardSeenAt(null);

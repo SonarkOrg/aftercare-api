@@ -116,6 +116,9 @@ public class FollowUpService {
         Actor who = new Actor(actor, actors.nameForSub(actor));
         audit.recordChange(who, AuditAction.FOLLOW_UP_CREATED, patientId, AuditResource.FOLLOW_UP, saved.getId(), null);
         audit.recordChange(who, AuditAction.ACCESS_LINK_ISSUED, patientId, AuditResource.FOLLOW_UP, saved.getId(), "source=create");
+        // PRIV-A-44: the response below carries the plaintext code
+        accessLinkService.currentLinkId(true, saved.getId()).ifPresent(linkId ->
+                audit.recordChange(who, AuditAction.ACCESS_LINK_CODE_SHOWN, patientId, AuditResource.ACCESS_LINK, linkId, "source=create"));
         activity.record(patientId, ActivityKind.FOLLOW_UP_STARTED, now, ActorType.STAFF, actor, actors.nameForSub(actor),
                 saved.getId(), null, Texts.humanize(req.specialty()) + " follow-up started (" + duration + " days)",
                 ActivityTexts.followUpStarted(req.specialty(), duration));
@@ -147,8 +150,20 @@ public class FollowUpService {
         String code = accessLinkService.issueForFollowUp(f, actor);
         audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.ACCESS_LINK_ISSUED, f.getPatient().getId(),
                 AuditResource.FOLLOW_UP, f.getId(), "source=regenerate");
+        accessLinkService.currentLinkId(true, f.getId()).ifPresent(linkId ->
+                audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.ACCESS_LINK_CODE_SHOWN, f.getPatient().getId(),
+                        AuditResource.ACCESS_LINK, linkId, "source=regenerate"));
         log.info("Regenerated access link for follow-up {}", id);
         return new FollowUpWithCodeDTO(toDto(f, today), code);
+    }
+
+    /** PRIV-A-44: the web reports that a staff member copied the plaintext code (one audit row per copy). */
+    @Transactional
+    public void recordCodeCopied(Long id, String actor) {
+        FollowUp f = followUpRepository.findById(id).orElseThrow(() -> ApiException.notFound("Follow-up not found"));
+        Long linkId = accessLinkService.currentLinkId(true, f.getId()).orElseThrow(() -> ApiException.notFound("Follow-up has no active link"));
+        audit.recordChange(new Actor(actor, actors.nameForSub(actor)), AuditAction.ACCESS_LINK_CODE_COPIED, f.getPatient().getId(),
+                AuditResource.ACCESS_LINK, linkId, null);
     }
 
     @Transactional
@@ -174,6 +189,22 @@ public class FollowUpService {
     public Map<Long, FollowUpDTO> activeByPatient() {
         LocalDate today = LocalDate.now(clock);
         List<FollowUp> active = followUpRepository.findByStatus(FollowUpStatus.ACTIVE);
+        Map<Long, Instant> issued = accessLinkService.issuedAtForFollowUps(active.stream().map(FollowUp::getId).toList());
+        Map<Long, FollowUpDTO> out = new HashMap<>();
+        for (FollowUp f : active) {
+            out.put(f.getPatient().getId(), FollowUpDTO.from(f, displayStatus(f, today), issued.get(f.getId())));
+        }
+        return out;
+    }
+
+    /** The ACTIVE-status follow-up of each of these patients only (PRIV-A-03: the patient list asks for its page's ids). */
+    @Transactional(readOnly = true)
+    public Map<Long, FollowUpDTO> activeByPatient(java.util.Collection<Long> patientIds) {
+        if (patientIds.isEmpty()) {
+            return new HashMap<>();
+        }
+        LocalDate today = LocalDate.now(clock);
+        List<FollowUp> active = followUpRepository.findByStatusAndPatientIdIn(FollowUpStatus.ACTIVE, patientIds);
         Map<Long, Instant> issued = accessLinkService.issuedAtForFollowUps(active.stream().map(FollowUp::getId).toList());
         Map<Long, FollowUpDTO> out = new HashMap<>();
         for (FollowUp f : active) {

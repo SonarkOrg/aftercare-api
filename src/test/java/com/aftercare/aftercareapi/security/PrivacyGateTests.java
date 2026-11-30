@@ -182,6 +182,26 @@ class PrivacyGateTests extends DeskTestData {
     }
 
     @Test
+    void whileNamCollectionIsOffAConfirmedReplaceAlsoAnswers409AndKeepsTheStoredNumber() throws Exception {
+        enable("NAM_COLLECTION", "Z-DECISION P1");
+        enable("HEALTH_CARD_CAPTURE", "Z-DECISION Q1");
+        LocalDate dob = LocalDate.of(1956, 1, 2);
+        long id = newPatientWith("Zzz-Test Keep2", "Keep" + letters(), dob.toString(), null);
+        clinicalNumber(id, namFor(dob, false));
+        Map<String, Object> before = jdbc.queryForMap("select health_number_enc, health_number_hash from patients where id = ?", id);
+        long setRows = jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'HEALTH_NUMBER_SET'", Long.class, id);
+        gate(SUB_ADMIN, "NAM_COLLECTION", "{\"enabled\":false}");
+        String nam = namFor(dob, false);
+        MvcResult r = send(asRole(AccessRole.RECEPTION), "PUT", "/api/patients/" + id + "/health-card",
+                "{\"healthNumber\":\"" + nam + "\",\"confirmReplace\":true}");
+        assertEquals(409, r.getResponse().getStatus(), raw(r));
+        assertEquals("NAM_COLLECTION_OFF", json(r).get("error").asText());
+        assertFalse(raw(r).contains(nam));
+        assertEquals(before, jdbc.queryForMap("select health_number_enc, health_number_hash from patients where id = ?", id));
+        assertEquals(setRows, jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'HEALTH_NUMBER_SET'", Long.class, id));
+    }
+
+    @Test
     void anExistingNumberStaysRevealableAndDeletableWhileCollectionIsOff() throws Exception {
         enable("NAM_COLLECTION", "Z-DECISION P1");
         LocalDate dob = LocalDate.of(1954, 9, 10);

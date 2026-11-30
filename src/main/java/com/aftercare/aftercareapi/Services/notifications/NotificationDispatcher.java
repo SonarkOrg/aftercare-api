@@ -16,6 +16,7 @@ import com.aftercare.aftercareapi.Services.AccessLinkService;
 import com.aftercare.aftercareapi.Services.AppointmentService;
 import com.aftercare.aftercareapi.Services.ClinicSettingsService;
 import com.aftercare.aftercareapi.Services.FollowUpService;
+import com.aftercare.aftercareapi.Services.PhiCrypto;
 import com.aftercare.aftercareapi.Services.jobs.JobLockService;
 import com.aftercare.aftercareapi.config.NotificationProperties;
 import org.slf4j.Logger;
@@ -74,12 +75,15 @@ public class NotificationDispatcher {
     private final NotificationProperties props;
     private final Clock clock;
     private final TransactionTemplate tx;
+    private final PhiCrypto crypto;
 
     public NotificationDispatcher(JobLockService locks, NotificationOutboxRepository outbox, PatientRepository patients,
                                   FollowUpRepository followUps, AppointmentRepository appointments,
                                   AppointmentIntakeRepository intakes, CheckInRepository checkIns, AccessLinkService links,
                                   ClinicSettingsService settings, SenderRegistry senders, NotificationRenderer renderer,
-                                  NotificationProperties props, Clock clock, PlatformTransactionManager txManager) {
+                                  NotificationProperties props, Clock clock, PlatformTransactionManager txManager,
+                                  PhiCrypto crypto) {
+        this.crypto = crypto;
         this.locks = locks;
         this.outbox = outbox;
         this.patients = patients;
@@ -185,6 +189,9 @@ public class NotificationDispatcher {
             return finish(id, NotificationStatus.SKIPPED, NotificationError.NOT_APPLICABLE, null, Outcome.SKIPPED);
         }
         ClinicSettings cfg = settings.current();
+        if (row.getTemplate() == NotificationTemplate.CONTACT_CHANGED_NOTICE) {
+            return processContactChangedNotice(row, cfg); // PRIV-A-45: its own checks (no consent, no link, explicit recipient)
+        }
         if (patient.getContactConsent() != ContactConsent.GRANTED) {
             return finish(id, NotificationStatus.CANCELLED, NotificationError.NO_CONSENT, null, Outcome.FAILED);
         }
@@ -206,11 +213,47 @@ public class NotificationDispatcher {
             return finish(id, NotificationStatus.FAILED, NotificationError.LINK_UNAVAILABLE, masked, Outcome.FAILED);
         }
 
+        return deliver(row, to.get(), masked, () -> renderer.render(row, patient, cfg, code.get()));
+    }
+
+    /**
+     * PRIV-A-45: tells the OLD e-mail or number that the contact details changed. Sent to {@code recipient_enc}, never to the
+     * current contact, whatever the consent is now (the change itself just reset it); not held by quiet hours (the row is not
+     * automated); the channel must still be on.
+     */
+    private Outcome processContactChangedNotice(NotificationOutbox row, ClinicSettings cfg) {
+        Long id = row.getId();
+        boolean off = row.getChannel() == NotificationChannel.EMAIL ? props.email().isOff() : props.sms().isOff();
+        boolean enabled = !off && (row.getChannel() == NotificationChannel.EMAIL ? cfg.isEmailEnabled() : cfg.isSmsEnabled());
+        if (!enabled) {
+            return finish(id, NotificationStatus.CANCELLED, NotificationError.CHANNEL_DISABLED, null, Outcome.FAILED);
+        }
+        String to;
+        try {
+            to = row.getRecipientEnc() == null ? null
+                    : crypto.decryptWithContext(row.getRecipientEnc(), NotificationService.recipientContext(row.getPatientId()));
+        } catch (RuntimeException undecryptable) {
+            to = null;
+        }
+        if (to == null || to.isBlank()) {
+            return finish(id, NotificationStatus.FAILED, NotificationError.INVALID_RECIPIENT, null, Outcome.FAILED);
+        }
+        String masked = Recipients.mask(row.getChannel(), to);
+        java.time.LocalDate day = row.getCreatedAt().atZone(clock.getZone()).toLocalDate();
+        String changeDate = NotificationTemplates.noticeDate(row.getChannel(), row.getLanguage(), day);
+        return deliver(row, to, masked, () -> NotificationTemplates.contactChangedNotice(row.getChannel(), row.getLanguage(),
+                cfg.getName(), cfg.getPhone(), changeDate));
+    }
+
+    /** Render, send and record the result (shared by the link messages and the notice to an old contact). */
+    private Outcome deliver(NotificationOutbox row, String to, String masked,
+                            java.util.function.Supplier<NotificationTemplates.Rendered> render) {
+        Long id = row.getId();
         // ---- render and send
         SendResult result;
         try {
-            NotificationTemplates.Rendered msg = renderer.render(row, patient, cfg, code.get());
-            result = senders.forChannel(row.getChannel()).send(new OutboundMessage(row.getChannel(), to.get(),
+            NotificationTemplates.Rendered msg = render.get();
+            result = senders.forChannel(row.getChannel()).send(new OutboundMessage(row.getChannel(), to,
                     msg.subject(), msg.body(), row.getId(), row.getTemplate().name(), masked));
         } catch (RuntimeException e) {
             result = new SendResult.Transient("EXCEPTION");
@@ -319,6 +362,10 @@ public class NotificationDispatcher {
         return tx.execute(status -> {
             NotificationOutbox n = outbox.findById(id).orElseThrow();
             change.accept(n);
+            // PRIV-A-45: the encrypted old recipient lives only while the row can still be sent
+            if (n.getStatus() != NotificationStatus.PENDING && n.getStatus() != NotificationStatus.SENDING) {
+                n.setRecipientEnc(null);
+            }
             n.setUpdatedAt(Instant.now(clock));
             return outbox.saveAndFlush(n);
         });

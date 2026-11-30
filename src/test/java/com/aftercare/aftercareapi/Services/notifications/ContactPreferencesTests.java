@@ -22,6 +22,21 @@ class ContactPreferencesTests extends IntegrationTest {
     }
 
     @Test
+    void theRegrantMembersAreOptionalIgnoredOnANormalChangeAndAnUnknownBasisIsAFieldError() throws Exception {
+        long p = newPatient();
+        String base = "{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"GRANTED\"";
+        MvcResult bad = as(asRole(AccessRole.NURSE), put("/api/patients/" + p + "/contact-preferences").contentType(MediaType.APPLICATION_JSON)
+                .content(base + ",\"regrantBasis\":\"BOGUS\"}"));
+        assertEquals(400, bad.getResponse().getStatus(), bad.getResponse().getContentAsString());
+        assertTrue(json(bad).get("fieldErrors").has("regrantBasis"), bad.getResponse().getContentAsString());
+        assertEquals("UNKNOWN", jdbc.queryForObject("select contact_consent from patients where id = ?", String.class, p), "nothing written");
+        MvcResult ok = as(asRole(AccessRole.NURSE), put("/api/patients/" + p + "/contact-preferences").contentType(MediaType.APPLICATION_JSON)
+                .content(base + ",\"regrantBasis\":\"PATIENT_IN_PERSON\",\"confirmed\":true}"));
+        assertEquals(200, ok.getResponse().getStatus(), ok.getResponse().getContentAsString());
+        assertEquals("GRANTED", json(ok).get("contactConsent").asText());
+    }
+
+    @Test
     void defaults() throws Exception {
         long p = newPatient();
         JsonNode prefs = json(call(get("/api/patients/" + p + "/contact-preferences")));

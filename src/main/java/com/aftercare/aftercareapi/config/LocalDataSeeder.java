@@ -465,6 +465,11 @@ public class LocalDataSeeder implements ApplicationRunner {
         m.setStaffName(staffName);
         m.setReadByStaffAt(readByStaff);
         m.setReadByPatientAt(readByPatient);
+        // PRIV-A-44: a link shows only the messages of its own follow-up, so the seeded thread belongs to the patient's newest follow-up
+        var own = followUps.findByPatientIdOrderByCreatedAtDescIdDesc(p.getId());
+        if (!own.isEmpty()) {
+            m.setFollowUpId(own.get(0).getId());
+        }
         m = messages.save(m);
         String preview = body.length() <= 140 ? body : body.substring(0, 140) + "…";
         if (sender == MessageSender.PATIENT) {

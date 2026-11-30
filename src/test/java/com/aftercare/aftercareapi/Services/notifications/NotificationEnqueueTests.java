@@ -127,7 +127,7 @@ class NotificationEnqueueTests extends IntegrationTest {
                 .content("{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"GRANTED\"}")).getResponse().getStatus());
         assertEquals(200, as(asRole(com.aftercare.aftercareapi.Enums.AccessRole.NURSE), org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + p + "/contact-preferences")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"GRANTED\"}")).getResponse().getStatus());
+                .content("{\"preferredChannel\":\"EMAIL\",\"language\":null,\"contactConsent\":\"GRANTED\",\"regrantBasis\":\"PATIENT_IN_PERSON\"}")).getResponse().getStatus());
         JsonNode noRecipient = error(sendLink("follow-ups", fu, "{\"channel\":\"SMS\"}"), 409, "NO_RECIPIENT");
         assertEquals("The patient has no valid address for this channel", noRecipient.get("message").asText());
 

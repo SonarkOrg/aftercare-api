@@ -4,7 +4,7 @@
 |---|---|
 | Source | Owner decision 2026-11-30 ("it should ask are you sure and say it doesn't seem to match, but we can still enforce"); 1B review finding (HEALTH_NUMBER_MISMATCH) |
 | Severity / gate | Medium / 1A(EFVP) desk |
-| Status | todo |
+| Status | implemented, awaiting lead verification (wave 3a) |
 | Type | code |
 | Size | S-M |
 | Depends on | A-40 gates (already done), 1B desk code |
@@ -64,3 +64,37 @@ decided: warn that it does not seem to match, ask for confirmation, and let the 
 - The old number is overwritten, not kept (never store a second NAM). Privacy officer: is a desk replacement
   acceptable without a clinician? (flag; owner said yes for now.)
 - No change to the clinical `PUT …/health-number`.
+
+## Wave 3a build notes
+
+### What was built
+- Backend: `PUT /api/patients/{id}/health-card` accepts `confirmReplace` (5th component of `HealthCardRequest`). A differing number without it still answers 409 HEALTH_NUMBER_MISMATCH, audited in the controller. With it, the number is replaced after the `guard.holders` check (409 HEALTH_NUMBER_IN_USE if another file holds it) and one HEALTH_NUMBER_SET audit row is written with detail `replaced; source=desk; confirmed` (new constant `CONFIRMED_REPLACE_DETAIL`). Neither the response nor the audit detail holds a NAM or hash. The desk undo is also refused (409 invalid-state) after a confirmed replace.
+- Web: the card banner (`front-desk/card-banner`) shows the mismatch question in warning tone (glyph ●) with Replace and Cancel buttons. Replace sends one PUT with `confirmReplace:true`. Enter never replaces and sends no health-card call. Escape and Cancel clear the banner and return focus to the box. The IN_USE, 429 and NAM_COLLECTION_OFF follow-ups are handled. The page state is now `{ row, patient }`. fr and en keys `fd.card.mismatch`, `fd.card.replace`, `fd.card.cancel` and `error.code.HEALTH_NUMBER_MISMATCH` were updated.
+- Tests and checks: backend 1442 run, 0 failures, 0 errors, 5 skipped (HealthCardReplaceTests 6/0/0, HealthCardTests 13/0/0, PrivacyGateTests 8/0/0). Web Karma 1465 of 1465 SUCCESS. Initial bundle 648.45 kB (budget 650). `i18n:check` 0 findings. Acceptance 1-6 pass. Acceptance 7 (live run) was not re-checked by the verifier; the builder's Playwright artifacts are in /var/tmp/w3b/pw/ and the verifier opened mob-2-question.png.
+
+### Cut from scope
+- Offering `sharedCardReason` together with `confirmReplace`: the neutral default is HEALTH_NUMBER_IN_USE with no override. Whether a replace may carry a reason is a product/privacy question, not decided here.
+- A desk-visible "who replaced the number and when" line on the patient file, or a clinician notification after a desk replacement: not in the ticket. The HEALTH_NUMBER_SET audit row is the only trace, and the old number is not kept by design.
+- Keeping or removing the third mismatch action "Noter l'arrivée sans la carte (Enter)": kept as is, because an existing spec depends on it. The owner can drop it later.
+- A server-side check that `confirmReplace` is only used with a number that fits the birth date: unchanged behaviour (CARD_BIRTH_DATE_MISMATCH stays a warning), no new rule invented.
+
+### Deviations from the ticket
+- The banner markup is in `front-desk/card-banner/card-banner.component.(html|ts)`, not `arrivals.component`, which only wires its outputs.
+- The mismatch case keeps a third action (Note arrival without card); Enter never replaces. The ticket's "Annuler" is Escape/dropPending.
+- The banner tone and glyph changed from error ▲ to warning ●.
+- The ticket's line references were off. The mismatch branch is `HealthCardService` lines 110-120, and the existing infant parent-card replace uses `REPLACED_DETAIL`, so the new detail string needed its own constant.
+- The holders check was added to the confirmed branch, because the mismatch branch only called it for infants.
+- Undo is blocked after a confirmed replace (not mentioned in the ticket), otherwise replace plus undo would clear the file's number.
+- `HealthCardRequest` is built positionally in `HealthCardTests`, so one call site got a trailing null.
+- The replace needs the patient, so the page's `mismatch` state became `{ row, patient }`. The Replace button sends nothing if `pendingCard` has vanished (2-minute TTL or dropPending).
+- Both `fd.card.mismatch` and `error.code.HEALTH_NUMBER_MISMATCH` were edited, since they are separate keys.
+- Acceptance 4 needed no code change (`NAM_COLLECTION_OFF` is already enforced in `putCard`); a test was added.
+- The ticket's live step 7 cannot reach the question as worded: the card lookup skips files that already hold a number. Reword it as: load the page, scan an unused number, store a different number on the file through the API, then type the name and press Enter.
+- Replace uses the app-wide `btn--primary` style, not `var(--accent-grad)`. The lead decides.
+
+### Open questions
+- Privacy officer: is a RECEPTION replacement of a clinician-entered number acceptable, and should it need a second person or a reason, as A-45 does? Built as the owner decided (allowed). The old number is destroyed and the audit row carries no old or new value.
+- The existing test `HealthCardTests.receptionCanNeverRevealOrReplaceAClinicalNumber` covers only the clinical endpoints and the undo. Its name now contradicts the desk replace and should be revisited.
+- Should the third mismatch action be dropped?
+- At 390 px the Cancel and Note-without buttons are below the fold (all three buttons measure 44 px high). Not fixed.
+- The focus after a replace with no arrival row is not asserted by any spec.

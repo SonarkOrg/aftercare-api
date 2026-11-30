@@ -60,6 +60,9 @@ public class NotificationOutbox {
     private String recipientMasked;
     @Column(length = 64)
     private String providerMessageId;
+    /** PRIV-A-45: encrypted explicit recipient (old-contact notice only); null for every other row and once the row is final. */
+    @Column(length = 1024)
+    private String recipientEnc;
     @Column(nullable = false)
     private Instant createdAt;
     @Column(nullable = false, length = 255)

@@ -19,19 +19,23 @@ public class MessageController {
     private final MessageService messages;
     private final ActorResolver actors;
     private final AuditService audit;
+    private final StaffLimits limits;
 
-    public MessageController(MessageService messages, ActorResolver actors, AuditService audit) {
+    public MessageController(MessageService messages, ActorResolver actors, AuditService audit, StaffLimits limits) {
+        this.limits = limits;
         this.messages = messages;
         this.actors = actors;
         this.audit = audit;
     }
 
     @GetMapping("/api/messages/inbox")
-    public List<ConversationDTO> inbox(@AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<?> inbox(@AuthenticationPrincipal Jwt jwt) {
+        var refused = limits.charge(actors.from(jwt), StaffLimiter.KIND_LIST, StaffLimits.LIST_MESSAGE);
+        if (refused.isPresent()) return refused.get();
         List<ConversationDTO> out = messages.inbox();
         audit.recordListView(actors.from(jwt), AuditAction.PATIENT_LIST_VIEWED, AuditResource.MESSAGE,
                 out.stream().map(ConversationDTO::patientId).toList(), "list=inbox");
-        return out;
+        return ResponseEntity.ok(out);
     }
 
     @GetMapping("/api/messages/unread-count")

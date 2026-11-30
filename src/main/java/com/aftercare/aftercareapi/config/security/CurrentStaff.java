@@ -27,4 +27,18 @@ public final class CurrentStaff {
         }
         return false;
     }
+
+    /** True while a request of a resolved staff member is being handled (false for the seeder, jobs and other system callers). */
+    public static boolean inStaffRequest() {
+        Authentication auth = SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null) {
+            return false;
+        }
+        for (GrantedAuthority a : auth.getAuthorities()) {
+            if (STAFF_AUTHORITY.equals(a.getAuthority())) {
+                return true;
+            }
+        }
+        return false;
+    }
 }

@@ -56,4 +56,21 @@ class JwtValidatorTests {
 		assertTrue(validator.validate(expired).hasErrors());
 	}
 
+	/** PRIV-A-50: each clinic has its own Auth0 tenant, so another clinic's token must never validate here. */
+	@Test
+	void tokenFromAnotherClinicTenantWithTheSameAudienceFails() {
+		OAuth2TokenValidator<Jwt> clinicA = SecurityConfig.jwtValidator("https://clinic-a.ca.auth0.com/", AUDIENCE);
+		Jwt own = base().issuer("https://clinic-a.ca.auth0.com/").build();
+		Jwt other = base().issuer("https://clinic-b.ca.auth0.com/").build();
+		assertFalse(clinicA.validate(own).hasErrors());
+		assertTrue(clinicA.validate(other).hasErrors());
+	}
+
+	@Test
+	void ownTenantWithAnotherAudienceFails() {
+		OAuth2TokenValidator<Jwt> clinicA = SecurityConfig.jwtValidator("https://clinic-a.ca.auth0.com/", AUDIENCE);
+		Jwt wrongAudience = base().issuer("https://clinic-a.ca.auth0.com/").audience(List.of("https://clinic-b-api.test")).build();
+		assertTrue(clinicA.validate(wrongAudience).hasErrors());
+	}
+
 }

@@ -2,6 +2,7 @@ package com.aftercare.aftercareapi.Services.notifications;
 
 import com.aftercare.aftercareapi.Enums.Language;
 import com.aftercare.aftercareapi.Enums.MessageWording;
+import com.aftercare.aftercareapi.Enums.NotificationChannel;
 import com.aftercare.aftercareapi.Enums.NotificationTemplate;
 
 import java.util.ArrayList;
@@ -16,13 +17,15 @@ import java.util.regex.Pattern;
 
 /**
  * The four patient messages in French and English. No PHI: only the first name, the clinic name and phone, and the
- * personal link may ever appear. Never a specialty, diagnosis, appointment type or date, answers or health numbers.
+ * personal link may ever appear. Never a specialty, diagnosis, appointment type or appointment date, answers or health
+ * numbers. The one date allowed ({@code changeDate}) is the day a contact detail was changed, used only by the notice to
+ * the old contact (PRIV-A-45), which has no link and no first name.
  */
 public final class NotificationTemplates {
 
     /** Everything a template may substitute. {@code clinicPhoneSentence*} derive from the clinic phone only. */
     public static final Set<String> ALLOWED_PLACEHOLDERS =
-            Set.of("firstName", "clinicName", "link", "clinicPhoneSentenceFr", "clinicPhoneSentenceEn");
+            Set.of("firstName", "clinicName", "link", "clinicPhoneSentenceFr", "clinicPhoneSentenceEn", "changeDate");
 
     private static final Pattern PLACEHOLDER = Pattern.compile("\\{(\\w+)}");
     private static final int MAX_FIRST_NAME = 40;
@@ -51,6 +54,15 @@ public final class NotificationTemplates {
             "This link is personal: do not share it. This message is sent automatically; do not reply.\n"
                     + "In an emergency, call 911. For health advice, call Info-Santé at 811.\n"
                     + "To stop receiving these messages, contact the clinic{clinicPhoneSentenceEn}.";
+
+    // PRIV-A-45 notice to the old contact. PLACEHOLDER WORDING, TO BE VALIDATED BY THE PRIVACY OFFICER [PO]. Never the new value.
+    // SMS French text is GSM-7 (é and è only; no â ê î ô û ç ë ï) once U+00A0 becomes a plain space.
+    private static final String NOTICE_FR = "{clinicName}\u00a0: les coordonnées de votre dossier ont été modifiées le {changeDate}. "
+            + "Si vous n'avez pas demandé ce changement, appelez la clinique{clinicPhoneSentenceFr}.";
+    private static final String NOTICE_EN = "{clinicName}: the contact details in your file were changed on {changeDate}. "
+            + "If you did not ask for this, call the clinic{clinicPhoneSentenceEn}.";
+    private static final String NOTICE_SUBJECT_FR = "{clinicName} \u2013 Coordonnées modifiées";
+    private static final String NOTICE_SUBJECT_EN = "{clinicName} - Contact details changed";
 
     static {
         SMS_FR.put(NotificationTemplate.FOLLOW_UP_LINK,
@@ -139,6 +151,53 @@ public final class NotificationTemplates {
         return new Rendered(subject, body);
     }
 
+    /**
+     * PRIV-A-45: the notice sent to the OLD e-mail or phone after a contact change. It names the clinic and the day of the
+     * change only: no link, no first name, no new value, no footer. The SMS body has no U+00A0/U+202F (GSM-7); the e-mail
+     * keeps the French typography.
+     *
+     * @param changeDate the day of the change, already formatted by the caller ({@link #noticeDate})
+     */
+    public static Rendered contactChangedNotice(NotificationChannel channel, Language lang, String clinicName, String clinicPhone,
+                                                String changeDate) {
+        Function<String, String> v = noticeValues(clinicName, clinicPhone, changeDate);
+        String body = fill(lang == Language.EN ? NOTICE_EN : NOTICE_FR, v);
+        if (channel == NotificationChannel.SMS) {
+            return new Rendered(null, body.replace('\u00a0', ' ').replace('\u202f', ' '));
+        }
+        return new Rendered(fill(lang == Language.EN ? NOTICE_SUBJECT_EN : NOTICE_SUBJECT_FR, v), body);
+    }
+
+    private static final String[] MONTHS_FR = {"janvier", "f\u00e9vrier", "mars", "avril", "mai", "juin", "juillet",
+            "ao\u00fbt", "septembre", "octobre", "novembre", "d\u00e9cembre"};
+    private static final String[] MONTHS_EN = {"January", "February", "March", "April", "May", "June", "July", "August",
+            "September", "October", "November", "December"};
+
+    /**
+     * Day shown in the notice. E-mail: long form in the patient's language (fr-CA "30 novembre 2026", en-CA
+     * "November 30, 2026"). SMS: the numeric yyyy-MM-dd form that fr-CA and en-CA both use, because the French month names
+     * ao\u00fbt and f\u00e9vrier would put the SMS outside GSM-7 (u-circumflex) and double its cost.
+     */
+    public static String noticeDate(NotificationChannel channel, Language lang, java.time.LocalDate day) {
+        if (channel == NotificationChannel.SMS) {
+            return day.toString();
+        }
+        int m = day.getMonthValue() - 1;
+        return lang == Language.EN ? MONTHS_EN[m] + " " + day.getDayOfMonth() + ", " + day.getYear()
+                : day.getDayOfMonth() + (day.getDayOfMonth() == 1 ? "er " : " ") + MONTHS_FR[m] + " " + day.getYear();
+    }
+
+    /** The four templates that carry a personal link (everything except the notice to an old contact). */
+    public static List<NotificationTemplate> linkTemplates() {
+        List<NotificationTemplate> out = new ArrayList<>();
+        for (NotificationTemplate t : NotificationTemplate.values()) {
+            if (t != NotificationTemplate.CONTACT_CHANGED_NOTICE) {
+                out.add(t);
+            }
+        }
+        return out;
+    }
+
     /** First name as it may appear in a message: trimmed, control characters removed, at most 40 characters. */
     public static String sanitizeFirstName(String raw) {
         if (raw == null) {
@@ -165,7 +224,7 @@ public final class NotificationTemplates {
     /** Every raw template string of one wording (SMS lines, e-mail lines, subjects, footers). */
     public static List<String> allRawTemplates(MessageWording wording) {
         List<String> all = new ArrayList<>();
-        for (NotificationTemplate t : NotificationTemplate.values()) {
+        for (NotificationTemplate t : linkTemplates()) {
             for (Language l : Language.values()) {
                 all.add(smsRaw(t, l, wording));
                 all.add(emailLineRaw(t, l, wording));
@@ -174,6 +233,10 @@ public final class NotificationTemplates {
         }
         all.add(FOOTER_FR);
         all.add(FOOTER_EN);
+        all.add(NOTICE_FR);
+        all.add(NOTICE_EN);
+        all.add(NOTICE_SUBJECT_FR);
+        all.add(NOTICE_SUBJECT_EN);
         return all;
     }
 
@@ -211,6 +274,11 @@ public final class NotificationTemplates {
 
     private static String footerRaw(Language lang) {
         return lang == Language.EN ? FOOTER_EN : FOOTER_FR;
+    }
+
+    private static Function<String, String> noticeValues(String clinicName, String clinicPhone, String changeDate) {
+        Function<String, String> base = values(null, clinicName, clinicPhone, null);
+        return name -> "changeDate".equals(name) ? (changeDate == null ? "" : changeDate) : base.apply(name);
     }
 
     private static Function<String, String> values(String firstName, String clinicName, String clinicPhone, String link) {

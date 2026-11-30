@@ -393,4 +393,135 @@ class NotificationDispatcherTests extends IntegrationTest {
         }
     }
 
+
+    // ---- PRIV-A-45: the notice goes to the OLD contact, at once, without the new value or the patient's name
+
+    /** A granted patient whose e-mail AND phone were just changed by reception; two notice rows are the only PENDING rows. */
+    private long changedGrantedPatient() throws Exception {
+        settings(true, true);
+        jdbc.update("update clinic_settings set message_wording = 'STANDARD'");
+        long p = newPatient();
+        consent(p, "GRANTED", "EMAIL", "FR");
+        String body = "{\"firstName\":\"Zzz-Prenom\",\"lastName\":\"Zzz-Nom\",\"email\":\"zzz-new-address@example.com\",\"phone\":\"514-555-0188\"}";
+        assertEquals(200, as(asRole(com.aftercare.aftercareapi.Enums.AccessRole.RECEPTION), org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .put("/api/patients/" + p).contentType(org.springframework.http.MediaType.APPLICATION_JSON).content(body)).getResponse().getStatus());
+        return p;
+    }
+
+    @Test
+    void theNoticeGoesToTheOldAddressAndNumberAtOnceEvenInQuietHours() throws Exception {
+        at(D, 3, 0); // quiet hours: automated messages wait, this one does not
+        long p = changedGrantedPatient();
+        assertEquals(2, jdbc.queryForObject("select count(*) from notification_outbox where patient_id = ? and status = 'PENDING'", Long.class, p));
+        NotificationDispatcher.Tick tick = dispatcher.runOnce();
+        assertEquals(2, tick.sent());
+        assertEquals(1, email.sent.size());
+        assertEquals(1, sms.sent.size());
+        OutboundMessage mail = email.sent.get(0);
+        assertEquals("t@example.com", mail.to(), "the OLD address");
+        OutboundMessage text = sms.sent.get(0);
+        assertEquals("+15145550100", text.to(), "the OLD number");
+        for (OutboundMessage m : List.of(mail, text)) {
+            String all = (m.subject() == null ? "" : m.subject()) + m.body();
+            assertFalse(all.contains("zzz-new-address") || all.contains("0188"), "never the new value: " + all);
+            assertFalse(all.contains("Zzz-Prenom") || all.contains("Zzz-Nom"), "never the patient's name: " + all);
+            assertFalse(all.contains("/q/"), "no link");
+        }
+        assertTrue(mail.body().contains("14 octobre 2026"), "e-mail: localized long date: " + mail.body());
+        assertFalse(mail.body().contains("2026-10-14"), "e-mail: no ISO date: " + mail.body());
+        assertTrue(text.body().contains("2026-10-14"), "SMS: fr-CA numeric date keeps the body GSM-7: " + text.body());
+        assertFalse(text.body().contains("\u00a0") || text.body().contains("\u202f"));
+        assertTrue(mail.body().contains("\u00a0: "), "the French e-mail keeps its typography");
+        for (Map<String, Object> r : jdbc.queryForList("select status, recipient_masked, last_error from notification_outbox where patient_id = ?", p)) {
+            assertEquals("SENT", r.get("status"));
+            assertNotNull(r.get("recipient_masked"));
+            assertNull(r.get("last_error"));
+        }
+    }
+
+    @Test
+    void aNoticeWhoseChannelIsSwitchedOffIsCancelled() throws Exception {
+        long p = changedGrantedPatient();
+        jdbc.update("update clinic_settings set sms_enabled = false");
+        dispatcher.runOnce();
+        assertEquals(1, email.sent.size());
+        assertEquals(0, sms.sent.size());
+        assertEquals("CANCELLED", jdbc.queryForObject("select status from notification_outbox where patient_id = ? and channel = 'SMS'", String.class, p));
+        assertEquals("CHANNEL_DISABLED", jdbc.queryForObject("select last_error from notification_outbox where patient_id = ? and channel = 'SMS'", String.class, p));
+    }
+
+    // ---- PRIV-A-45: the encrypted old recipient is erased the moment the row is final
+
+    private String recipientEnc(long id) {
+        return jdbc.queryForObject("select recipient_enc from notification_outbox where id = ?", String.class, id);
+    }
+
+    private long noticeId(long p, String channel) {
+        return jdbc.queryForObject("select id from notification_outbox where patient_id = ? and channel = ? and template_key = 'CONTACT_CHANGED_NOTICE'", Long.class, p, channel);
+    }
+
+    @Test
+    void recipientEncIsErasedOnSentFailedCancelledAndStuckRecoveryButKeptWhileRetrying() throws Exception {
+        long p = changedGrantedPatient();
+        long mail = noticeId(p, "EMAIL");
+        long text = noticeId(p, "SMS");
+        assertNotNull(recipientEnc(mail));
+        assertNotNull(recipientEnc(text));
+
+        // transient failure: still PENDING, the recipient is needed for the retry
+        email.behaviour = () -> new SendResult.Transient("HTTP_500");
+        sms.behaviour = () -> new SendResult.Permanent("REJECTED");
+        dispatcher.runOnce();
+        assertEquals("PENDING", row(mail).get("status"));
+        assertNotNull(recipientEnc(mail), "kept while retrying");
+        assertEquals("FAILED", row(text).get("status"));
+        assertNull(recipientEnc(text), "erased on a permanent failure");
+
+        // then the retry succeeds
+        email.behaviour = () -> new SendResult.Sent("rec-9");
+        clock.plus(Duration.ofMinutes(2));
+        assertEquals(1, dispatcher.runOnce().sent());
+        assertEquals("SENT", row(mail).get("status"));
+        assertNull(recipientEnc(mail), "erased on SENT");
+    }
+
+    @Test
+    void recipientEncIsErasedWhenTheChannelIsOffAndWhenAStuckRowFails() throws Exception {
+        long p = changedGrantedPatient();
+        long text = noticeId(p, "SMS");
+        long mail = noticeId(p, "EMAIL");
+        jdbc.update("update clinic_settings set sms_enabled = false");
+        dispatcher.runOnce();
+        assertEquals("CANCELLED", row(text).get("status"));
+        assertNull(recipientEnc(text), "erased on CANCELLED");
+
+        // the e-mail row was sent in that tick; make a new stuck row to test the recovery path
+        long q = changedGrantedPatient();
+        long stuck = noticeId(q, "EMAIL");
+        jdbc.update("update notification_outbox set status = 'SENDING', attempts = 9, updated_at = ? where id = ?",
+                Timestamp.from(clock.instant().minus(Duration.ofMinutes(11))), stuck);
+        assertNotNull(recipientEnc(stuck));
+        dispatcher.runOnce();
+        assertEquals("FAILED", row(stuck).get("status"));
+        assertNull(recipientEnc(stuck), "erased when the stuck-row recovery gives up");
+    }
+
+    @Test
+    void recipientEncIsErasedWhenTheNoticeIsSkippedBecauseThePatientIsGone() throws Exception {
+        long p = changedGrantedPatient();
+        long text = noticeId(p, "SMS");
+        long mail = noticeId(p, "EMAIL");
+        jdbc.execute("SET REFERENTIAL_INTEGRITY FALSE");
+        try {
+            jdbc.update("update notification_outbox set patient_id = 987654321 where id in (?, ?)", text, mail);
+            dispatcher.runOnce();
+            assertEquals("SKIPPED", row(text).get("status"));
+            assertNull(recipientEnc(text), "erased on SKIPPED");
+            assertEquals("SKIPPED", row(mail).get("status"));
+            assertNull(recipientEnc(mail), "erased on SKIPPED");
+        } finally {
+            jdbc.update("delete from notification_outbox where id in (?, ?)", text, mail);
+            jdbc.execute("SET REFERENTIAL_INTEGRITY TRUE");
+        }
+    }
 }

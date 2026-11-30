@@ -34,6 +34,7 @@ public interface NotificationOutboxRepository extends JpaRepository<Notification
     @Query("update NotificationOutbox n set n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.CANCELLED, "
             + "n.lastError = com.aftercare.aftercareapi.Enums.NotificationError.NO_CONSENT, n.updatedAt = :now, "
             + "n.version = n.version + 1 where n.patientId = :patientId and n.channel = :channel "
+            + "and n.template <> com.aftercare.aftercareapi.Enums.NotificationTemplate.CONTACT_CHANGED_NOTICE " // the notice goes to the OLD contact
             + "and n.status = com.aftercare.aftercareapi.Enums.NotificationStatus.PENDING")
     int cancelPending(@Param("patientId") Long patientId, @Param("channel") NotificationChannel channel,
                       @Param("now") Instant now);

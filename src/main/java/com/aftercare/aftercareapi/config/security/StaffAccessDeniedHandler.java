@@ -5,6 +5,7 @@ import com.aftercare.aftercareapi.Enums.AuditResource;
 import com.aftercare.aftercareapi.Exceptions.ApiError;
 import com.aftercare.aftercareapi.Services.Actor;
 import com.aftercare.aftercareapi.Services.AuditService;
+import com.aftercare.aftercareapi.Services.StaffLimiter;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,6 +27,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.OptionalLong;
 
 /**
  * 403 for an authenticated caller: NOT_STAFF when the login has no active staff member (audited as ACCESS_DENIED with detail starting NOT_STAFF), otherwise
@@ -45,9 +47,11 @@ public class StaffAccessDeniedHandler implements AccessDeniedHandler {
     private final ObjectMapper mapper;
     private final AuditService audit;
     private final Clock clock;
+    private final StaffLimiter limiter;
     private final Map<String, Instant> recent = new LinkedHashMap<>();
 
-    public StaffAccessDeniedHandler(ObjectMapper mapper, AuditService audit, Clock clock) {
+    public StaffAccessDeniedHandler(ObjectMapper mapper, AuditService audit, Clock clock, StaffLimiter limiter) {
+        this.limiter = limiter;
         this.mapper = mapper;
         this.audit = audit;
         this.clock = clock;
@@ -97,6 +101,23 @@ public class StaffAccessDeniedHandler implements AccessDeniedHandler {
                 log.warn("Could not record NOT_STAFF denial ({})", e.getClass().getSimpleName());
             }
             write(response, new ApiError(403, "NOT_STAFF", NOT_STAFF_MESSAGE, Map.of()));
+            return;
+        }
+        // PRIV-A-05: a staff member who keeps hitting FORBIDDEN is limited per hour; once the bucket is empty the answer is a
+        // 429 and NO ACCESS_DENIED row is written (walking /api/patients/1..N/... must not flood the log). NOT_STAFF is untouched.
+        Actor who = actor(request, auth);
+        OptionalLong wait = limiter.tryConsume(who.sub(), StaffLimiter.KIND_DENIAL);
+        if (wait.isPresent()) {
+            try {
+                if (limiter.firstRefusalThisHour(who.sub(), StaffLimiter.KIND_DENIAL)) {
+                    audit.recordAccess(who, AuditAction.STAFF_LIMIT_REACHED, null, AuditResource.ENDPOINT, null, "kind=denial");
+                }
+            } catch (RuntimeException e) {
+                log.warn("Could not record STAFF_LIMIT_REACHED ({})", e.getClass().getSimpleName());
+            }
+            response.setHeader(HttpHeaders.RETRY_AFTER, Long.toString(wait.getAsLong()));
+            write(response, new ApiError(429, "RATE_LIMITED", "Too many denied requests; try again later", Map.of(),
+                    Map.of("retryAfterSeconds", wait.getAsLong())));
             return;
         }
         try {

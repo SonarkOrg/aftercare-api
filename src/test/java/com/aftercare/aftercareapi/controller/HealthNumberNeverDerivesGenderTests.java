@@ -31,12 +31,11 @@ class HealthNumberNeverDerivesGenderTests extends IntegrationTest {
         nam = nam.substring(0, 6) + "51" + nam.substring(8); // birth month 01 + 50 = female marker
         assertEquals(200, as(asRole(AccessRole.ADMIN), put("/api/patients/" + id + "/health-number")
                 .contentType(MediaType.APPLICATION_JSON).content("{\"healthNumber\":\"" + nam + "\"}")).getResponse().getStatus());
-        for (String url : List.of("/api/patients/" + id, "/api/patients")) {
+        for (String url : List.of("/api/patients/" + id, "/api/patients?ids=" + id)) {
             JsonNode body = json(as(asRole(AccessRole.ADMIN), get(url)));
-            if (body.isArray()) {
-                for (JsonNode p : body) {
-                    if (p.get("id").asLong() == id) assertTrue(p.get("gender").isNull(), p.toString());
-                }
+            if (body.has("items")) {
+                // the list has no gender member at all (PRIV-A-03)
+                assertFalse(body.toString().contains("\"gender\""), body.toString());
             } else {
                 assertTrue(body.get("gender").isNull(), body.toString());
             }

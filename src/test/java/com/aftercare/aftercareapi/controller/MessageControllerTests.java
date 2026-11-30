@@ -174,4 +174,77 @@ class MessageControllerTests extends IntegrationTest {
         assertEquals("line one\nline two\nline three", json(crlf).get("body").asText());
         assertEquals("kept", json(send(p, "\t kept")).get("body").asText());
     }
+
+    // ---- PRIV-A-44: contexts
+
+    private MvcResult sendIn(long p, String body, String extraJson) throws Exception {
+        return call(post("/api/patients/" + p + "/messages").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"body\":" + om.writeValueAsString(body) + (extraJson == null ? "" : "," + extraJson) + "}"));
+    }
+
+    private long apptBy(com.aftercare.aftercareapi.Enums.AccessRole role, long p, String when) throws Exception {
+        MvcResult r = mockMvc.perform(post("/api/appointments").with(asRole(role)).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"patientId\":%d,\"type\":\"GENERAL_CONSULT\",\"specialty\":\"ORTHOPEDIC_SURGERY\",\"scheduledAt\":\"%s\",\"durationMinutes\":30}".formatted(p, when))).andReturn();
+        assertEquals(201, r.getResponse().getStatus(), r.getResponse().getContentAsString());
+        return json(r).get("appointment").get("id").asLong();
+    }
+
+    @Test
+    void aReceptionOnlyPatientHasNoOpenThreadAndAClinicianLinkOpensIt() throws Exception {
+        long p = newPatient();
+        apptBy(com.aftercare.aftercareapi.Enums.AccessRole.RECEPTION, p, "2026-10-20T10:00:00");
+        JsonNode t = thread(p, "");
+        assertFalse(t.get("messagingOpen").asBoolean());
+        assertEquals(0, t.get("contexts").size());
+        MvcResult closed = send(p, "x");
+        assertEquals(409, closed.getResponse().getStatus());
+        assertEquals("MESSAGING_CLOSED", json(closed).get("error").asText());
+        long fu = newFollowUp(p, "VISCERAL_SURGERY", "2026-10-13", null).get("followUp").get("id").asLong();
+        JsonNode open = thread(p, "");
+        assertTrue(open.get("messagingOpen").asBoolean());
+        assertEquals(1, open.get("contexts").size());
+        JsonNode c = open.get("contexts").get(0);
+        assertEquals("FOLLOW_UP", c.get("kind").asText());
+        assertEquals(fu, c.get("id").asLong());
+        assertEquals("VISCERAL_SURGERY", c.get("specialty").asText());
+        assertTrue(c.get("open").asBoolean());
+        assertEquals(201, send(p, "ok").getResponse().getStatus());
+    }
+
+    @Test
+    void staffSendCarriesTheNewestOpenContextOrTheExplicitOne() throws Exception {
+        long p = newPatient();
+        long fu = newFollowUp(p, "VISCERAL_SURGERY", "2026-10-13", null).get("followUp").get("id").asLong();
+        long ap = apptBy(com.aftercare.aftercareapi.Enums.AccessRole.NURSE, p, "2026-10-20T10:00:00");
+        // no context: the newest usable link (the appointment, issued after the follow-up)
+        JsonNode m1 = json(sendIn(p, "zzz-default", null));
+        assertTrue(m1.get("followUpId").isNull());
+        assertEquals(ap, m1.get("appointmentId").asLong());
+        JsonNode m2 = json(sendIn(p, "zzz-explicit-fu", "\"followUpId\":" + fu));
+        assertEquals(fu, m2.get("followUpId").asLong());
+        assertTrue(m2.get("appointmentId").isNull());
+        assertEquals(2, thread(p, "").get("contexts").size());
+        // both ids -> 400; a closed or foreign appointment -> 409 MESSAGING_CLOSED
+        assertEquals(400, sendIn(p, "x", "\"followUpId\":" + fu + ",\"appointmentId\":" + ap).getResponse().getStatus());
+        long other = newPatient();
+        long foreign = apptBy(com.aftercare.aftercareapi.Enums.AccessRole.NURSE, other, "2026-10-20T11:00:00");
+        MvcResult foreignR = sendIn(p, "x", "\"appointmentId\":" + foreign);
+        assertEquals(409, foreignR.getResponse().getStatus());
+        assertEquals("MESSAGING_CLOSED", json(foreignR).get("error").asText());
+        jdbc.update("update appointments set status = 'CANCELLED' where id = ?", ap);
+        MvcResult closed = sendIn(p, "x", "\"appointmentId\":" + ap);
+        assertEquals(409, closed.getResponse().getStatus());
+        assertEquals("MESSAGING_CLOSED", json(closed).get("error").asText());
+        // with the appointment closed, the default goes to the follow-up
+        assertEquals(fu, json(sendIn(p, "zzz-default-2", null)).get("followUpId").asLong());
+        // the cancelled appointment's message keeps a label: the context is still listed, not open
+        JsonNode contexts = thread(p, "").get("contexts");
+        boolean apptListedClosed = false;
+        for (JsonNode c : contexts) {
+            if ("APPOINTMENT".equals(c.get("kind").asText()) && c.get("id").asLong() == ap && !c.get("open").asBoolean()) {
+                apptListedClosed = true;
+            }
+        }
+        assertTrue(apptListedClosed, contexts.toString());
+    }
 }

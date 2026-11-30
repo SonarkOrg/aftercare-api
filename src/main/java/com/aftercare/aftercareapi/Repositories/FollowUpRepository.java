@@ -19,6 +19,8 @@ public interface FollowUpRepository extends JpaRepository<FollowUp, Long> {
 
     List<FollowUp> findByStatus(FollowUpStatus status);
 
+    List<FollowUp> findByStatusAndPatientIdIn(FollowUpStatus status, java.util.Collection<Long> patientIds);
+
     /** ACTIVE follow-ups that can still have an expected day on or after {@code from}; projection only. */
     @Query("select new com.aftercare.aftercareapi.Services.jobs.ExpectedDays$Row(f.id, f.patient.id, f.dischargeDate, f.endDate, f.createdAt) "
             + "from FollowUp f where f.status = com.aftercare.aftercareapi.Enums.FollowUpStatus.ACTIVE and f.endDate >= :from")

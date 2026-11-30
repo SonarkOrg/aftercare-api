@@ -148,7 +148,7 @@ public abstract class IntegrationTest {
         MvcResult r = call(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put("/api/patients/" + patientId + "/contact-preferences")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"preferredChannel\":\"" + channel + "\",\"language\":" + (language == null ? "null" : "\"" + language + "\"")
-                        + ",\"contactConsent\":\"" + consent + "\"}"));
+                        + ",\"contactConsent\":\"" + consent + "\",\"regrantBasis\":\"PATIENT_IN_PERSON\"}")); // PRIV-A-45: needed after a contact change by someone else, ignored otherwise
         if (r.getResponse().getStatus() != 200) {
             throw new AssertionError("contact preferences -> " + r.getResponse().getStatus() + " " + r.getResponse().getContentAsString());
         }

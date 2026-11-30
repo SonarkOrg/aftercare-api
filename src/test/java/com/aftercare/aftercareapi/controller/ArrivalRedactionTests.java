@@ -34,7 +34,7 @@ class ArrivalRedactionTests extends IntegrationTest {
 
     @Test
     void noRoleSeesClinicalOrHealthNumberFields() throws Exception {
-        long p = postJson("/api/patients/register", """
+        long p = postJson("/api/patients/register?confirmNew=true", """
                 {"firstName":"Redact%s","lastName":"Desk","email":"red@example.com","phone":"514-555-0102","dateOfBirth":"1962-03-03"}""".formatted(uniqueSuffix())).get("id").asLong();
         assertEquals(200, call(put("/api/patients/" + p + "/health-number").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"healthNumber\":\"trem 6203-0312\"}")).getResponse().getStatus());

@@ -5,6 +5,7 @@ import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Models.Dto.*;
 import com.aftercare.aftercareapi.Services.*;
 import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
@@ -23,20 +24,24 @@ public class AuditController {
     private final AuditService audit;
     private final ActorResolver actors;
     private final Clock clock;
+    private final StaffLimits limits;
 
-    public AuditController(AuditService audit, ActorResolver actors, Clock clock) {
+    public AuditController(AuditService audit, ActorResolver actors, Clock clock, StaffLimits limits) {
+        this.limits = limits;
         this.audit = audit;
         this.actors = actors;
         this.clock = clock;
     }
 
     @GetMapping("/api/patients/{id:\\d+}/audit")
-    public PageResponse<AuditEventDTO> list(@PathVariable Long id, @RequestParam(defaultValue = "0") int page,
-                                            @RequestParam(defaultValue = "50") int size,
-                                            @RequestParam(required = false) String actorSub,
-                                            @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<?> list(@PathVariable Long id, @RequestParam(defaultValue = "0") int page,
+                                  @RequestParam(defaultValue = "50") int size,
+                                  @RequestParam(required = false) String actorSub,
+                                  @AuthenticationPrincipal Jwt jwt) {
         Paging.check(page, size);
         String sub = checkActorSub(actorSub);
+        var refused = limits.charge(actors.from(jwt), StaffLimiter.KIND_LIST, StaffLimits.LIST_MESSAGE);
+        if (refused.isPresent()) return refused.get();
         PageResponse<AuditEventDTO> result = audit.list(id, sub, page, size);
         // PRIV-A-02: every page; page 0 as before (detail null), later pages once per actor/patient/filter/day
         if (page == 0) {
@@ -45,20 +50,22 @@ public class AuditController {
             audit.recordDaily(actors.from(jwt), AuditAction.AUDIT_LOG_VIEWED, AuditResource.AUDIT_LOG, id,
                     sub == null ? "page=n" : "actorSub; page=n");
         }
-        return result;
+        return ResponseEntity.ok(result);
     }
 
     @GetMapping("/api/audit")
-    public PageResponse<AuditEventDTO> listAll(@RequestParam(defaultValue = "0") int page,
-                                               @RequestParam(defaultValue = "50") int size,
-                                               @RequestParam(required = false) String actorSub,
-                                               @RequestParam(required = false) AuditAction action,
-                                               @RequestParam(required = false) Long patientId,
-                                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-                                               @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
-                                               @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<?> listAll(@RequestParam(defaultValue = "0") int page,
+                                     @RequestParam(defaultValue = "50") int size,
+                                     @RequestParam(required = false) String actorSub,
+                                     @RequestParam(required = false) AuditAction action,
+                                     @RequestParam(required = false) Long patientId,
+                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                                     @AuthenticationPrincipal Jwt jwt) {
         Paging.check(page, size);
         String sub = checkActorSub(actorSub);
+        var refused = limits.charge(actors.from(jwt), StaffLimiter.KIND_LIST, StaffLimits.LIST_MESSAGE);
+        if (refused.isPresent()) return refused.get();
         LocalDate today = LocalDate.now(clock);
         // Without from/to: the last 30 days (today included).
         LocalDate t = to != null ? to : today;
@@ -86,7 +93,7 @@ public class AuditController {
             audit.recordDaily(actors.from(jwt), AuditAction.AUDIT_LOG_VIEWED, AuditResource.AUDIT_LOG, null,
                     (used.isEmpty() ? "" : String.join(",", used) + "; ") + "page=n");
         }
-        return result;
+        return ResponseEntity.ok(result);
     }
 
     private static String checkActorSub(String actorSub) {

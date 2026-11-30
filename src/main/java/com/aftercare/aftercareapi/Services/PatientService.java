@@ -4,7 +4,8 @@ import com.aftercare.aftercareapi.Exceptions.Patients.PatientNotFoundException;
 import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Mappers.PatientMapper;
 import com.aftercare.aftercareapi.Models.Dto.FollowUpDTO;
-import com.aftercare.aftercareapi.Models.Dto.PatientSummaryDTO;
+import com.aftercare.aftercareapi.Models.Dto.PageResponse;
+import com.aftercare.aftercareapi.Models.Dto.PatientRowDTO;
 import com.aftercare.aftercareapi.Models.Address;
 import com.aftercare.aftercareapi.Models.ClinicSettings;
 import com.aftercare.aftercareapi.Models.Patient;
@@ -59,11 +60,13 @@ public class PatientService {
     private final PatientActivityRepository activityRepository;
     private final NotificationOutboxRepository outboxRepository;
     private final PatientDuplicateFlagRepository duplicateFlags;
+    private final com.aftercare.aftercareapi.Repositories.CommunicationRegisterRepository communicationRegister;
     private final DuplicateGuard duplicateGuard;
     private final DeskLocks duplicateLocks;
     private final AuditService audit;
     private final ClinicSettingsRepository clinicSettings;
     private final Clock clock;
+    private final com.aftercare.aftercareapi.Services.notifications.NotificationService notifications;
 
     public PatientService(PatientRepository patientRepository, FollowUpRepository followUpRepository,
                           AppointmentRepository appointmentRepository, AlertRepository alertRepository,
@@ -74,7 +77,11 @@ public class PatientService {
                           CareTeamAssignmentRepository careTeamRepository, PatientMessageRepository messageRepository,
                           PatientActivityRepository activityRepository, NotificationOutboxRepository outboxRepository,
                           PatientDuplicateFlagRepository duplicateFlags, DuplicateGuard duplicateGuard,
-                          AuditService audit, Clock clock, DeskLocks duplicateLocks, ClinicSettingsRepository clinicSettings) {
+                          AuditService audit, Clock clock, DeskLocks duplicateLocks, ClinicSettingsRepository clinicSettings,
+                          @org.springframework.context.annotation.Lazy com.aftercare.aftercareapi.Services.notifications.NotificationService notifications,
+                          com.aftercare.aftercareapi.Repositories.CommunicationRegisterRepository communicationRegister) {
+        this.communicationRegister = communicationRegister;
+        this.notifications = notifications;
         this.clinicSettings = clinicSettings;
         this.duplicateLocks = duplicateLocks;
         this.duplicateFlags = duplicateFlags;
@@ -99,28 +106,69 @@ public class PatientService {
         this.followUpService = followUpService;
     }
 
-    /** Patients ordered by id with their ACTIVE-status follow-up and unresolved alert count. */
+    /**
+     * One page of patient rows (PRIV-A-03), by last name, first name, id. No contact values; clinical fields only for the page's ids.
+     * {@code tokens} (already validated, from {@link NameKeys#queryTokens}) must ALL match as prefixes; empty = the whole directory.
+     */
     @Transactional(readOnly = true)
-    public List<PatientSummaryDTO> getPatientSummaries() {
-        Collected collected = collected();
-        List<Patient> patients = patientRepository.findAll().stream()
-                .sorted(Comparator.comparing(Patient::getId)).toList();
-        if (!CurrentStaff.has(Permission.CLINICAL_READ)) {
-            // Reception: the follow-up (its specialty is surgery information) and the alert count are withheld,
-            // and their queries are skipped entirely.
-            return patients.stream()
-                    .map(p -> PatientSummaryDTO.from(toDto(p, collected), null, null))
-                    .toList();
-        }
-        Map<Long, FollowUpDTO> active = followUpService.activeByPatient();
+    public PageResponse<PatientRowDTO> listRows(List<String> tokens, int page, int size) {
+        org.springframework.data.domain.PageRequest pr = org.springframework.data.domain.PageRequest.of(page, size, ROW_ORDER);
+        org.springframework.data.domain.Page<Patient> found = patientRepository.findAll(nameMatches(tokens), pr);
+        return new PageResponse<>(rows(found.getContent()), page, size, found.hasNext());
+    }
+
+    /** The patients with an ACTIVE follow-up, same order and paging as the directory (CLINICAL_READ is checked by the caller). */
+    @Transactional(readOnly = true)
+    public PageResponse<PatientRowDTO> listRowsWithActiveFollowUp(int page, int size) {
+        org.springframework.data.domain.Slice<Patient> found = patientRepository.findWithActiveFollowUp(
+                org.springframework.data.domain.PageRequest.of(page, size, ROW_ORDER_P));
+        return new PageResponse<>(rows(found.getContent()), page, size, found.hasNext());
+    }
+
+    private static final org.springframework.data.domain.Sort ROW_ORDER_P =
+            org.springframework.data.domain.Sort.by("p.lastNameKey", "p.firstNameKey", "p.id");
+
+    /** The rows of exactly these ids (unknown ids are absent), in id order; one page. {@code size} is not a limit here: ids are capped at 100 and the body echoes how many ids were asked. */
+    @Transactional(readOnly = true)
+    public PageResponse<PatientRowDTO> listRowsByIds(List<Long> ids) {
+        List<Patient> found = patientRepository.findAllById(ids).stream().sorted(Comparator.comparing(Patient::getId)).toList();
+        return new PageResponse<>(rows(found), 0, ids.size(), false);
+    }
+
+    /** Every token is a prefix of the first key, of the last key or of a part of the tokens column (keys are A-Z and digits only, no LIKE escaping). */
+    private static org.springframework.data.jpa.domain.Specification<Patient> nameMatches(List<String> tokens) {
+        return (root, query, cb) -> {
+            List<jakarta.persistence.criteria.Predicate> all = new ArrayList<>();
+            for (String t : tokens) {
+                all.add(cb.or(cb.like(root.get("lastNameKey"), t + "%"), cb.like(root.get("firstNameKey"), t + "%"),
+                        cb.like(root.get("nameTokens"), "% " + t + "%")));
+            }
+            return cb.and(all.toArray(new jakarta.persistence.criteria.Predicate[0]));
+        };
+    }
+
+    private static final org.springframework.data.domain.Sort ROW_ORDER =
+            org.springframework.data.domain.Sort.by("lastNameKey", "firstNameKey", "id");
+
+    /** Rows for these patients; the follow-up and alert queries run for their ids only and not at all without CLINICAL_READ. */
+    private List<PatientRowDTO> rows(List<Patient> patients) {
+        boolean clinical = CurrentStaff.has(Permission.CLINICAL_READ) && !patients.isEmpty();
+        List<Long> ids = patients.stream().map(Patient::getId).toList();
+        Map<Long, FollowUpDTO> active = clinical ? followUpService.activeByPatient(ids) : Map.of();
         Map<Long, Integer> counts = new HashMap<>();
-        for (Object[] row : alertRepository.countUnresolvedByPatient()) {
-            counts.put((Long) row[0], ((Number) row[1]).intValue());
+        if (clinical) {
+            for (Object[] row : alertRepository.countUnresolvedByPatientIn(ids)) {
+                counts.put((Long) row[0], ((Number) row[1]).intValue());
+            }
         }
-        return patients.stream()
-                .map(p -> PatientSummaryDTO.from(toDto(p, collected), active.get(p.getId()),
-                        counts.getOrDefault(p.getId(), 0)))
-                .toList();
+        boolean withClinical = CurrentStaff.has(Permission.CLINICAL_READ);
+        return patients.stream().map(p -> new PatientRowDTO(p.getId(), p.getFirstName(), p.getLastName(), p.getDateOfBirth(),
+                p.getContactConsent(), present(p.getEmail()), present(p.getPhone()),
+                withClinical ? active.get(p.getId()) : null, withClinical ? counts.getOrDefault(p.getId(), 0) : null)).toList();
+    }
+
+    private static boolean present(String s) {
+        return s != null && !s.isBlank();
     }
 
     @Transactional(readOnly = true)
@@ -247,6 +295,10 @@ public class PatientService {
         if (!Objects.equals(p.getDateOfBirth(), dto.getDateOfBirth())) changed.add("dateOfBirth");
         boolean emailChanged = changed.contains("email");
         boolean phoneChanged = changed.contains("phone");
+        // PRIV-A-45: what the OLD contact must be told, captured before the values are overwritten
+        String oldEmail = p.getEmail();
+        String oldPhone = p.getPhone();
+        boolean consentWasGranted = p.getContactConsent() == ContactConsent.GRANTED;
         p.setFirstName(dto.getFirstName());
         p.setLastName(dto.getLastName());
         p.setEmail(dto.getEmail());
@@ -279,6 +331,11 @@ public class PatientService {
             Instant now = Instant.now(clock);
             if (emailChanged) outboxRepository.cancelPending(id, NotificationChannel.EMAIL, now);
             if (phoneChanged) outboxRepository.cancelPending(id, NotificationChannel.SMS, now);
+            // after the cancel above (it must not take the notice with it): the old e-mail / number learns of the change
+            if (consentWasGranted) {
+                if (emailChanged) notifications.enqueueContactChangeNotice(id, NotificationChannel.EMAIL, oldEmail, actor);
+                if (phoneChanged) notifications.enqueueContactChangeNotice(id, NotificationChannel.SMS, oldPhone, actor);
+            }
         }
         if (!changed.isEmpty()) {
             audit.recordChange(actor, AuditAction.PATIENT_UPDATED, id, AuditResource.PATIENT, id, String.join(",", changed));
@@ -316,6 +373,8 @@ public class PatientService {
         }
         outboxRepository.deleteByPatientId(id);
         duplicateFlags.deleteByPatient(id);
+        // PRIV-A-25: the art. 265 register rows are part of the file (no FK, so purge explicitly until A-10 replaces this flow)
+        communicationRegister.purgeByPatientId(id);
         patientRepository.deleteById(id);
         patientRepository.flush();
         activityRepository.deleteByPatientId(id);

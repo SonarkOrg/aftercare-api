@@ -2,6 +2,7 @@ package com.aftercare.aftercareapi.Services;
 
 import com.aftercare.aftercareapi.Exceptions.ApiException;
 import com.aftercare.aftercareapi.Enums.AlertSeverity;
+import com.aftercare.aftercareapi.Enums.ConsentRegrantPolicy;
 import com.aftercare.aftercareapi.Enums.EmailProvider;
 import com.aftercare.aftercareapi.Enums.SmsProvider;
 import com.aftercare.aftercareapi.Models.Dto.NotificationSettingsDTO;
@@ -93,6 +94,9 @@ public class ClinicSettingsService {
         boolean collectAddress = r.collectAddress() == null ? s.isCollectAddress() : r.collectAddress();
         if (s.isCollectGender() != collectGender) changed.add("collectGender");
         if (s.isCollectAddress() != collectAddress) changed.add("collectAddress");
+        // PRIV-A-45: null = unchanged
+        ConsentRegrantPolicy regrantPolicy = r.consentRegrantPolicy() == null ? s.getConsentRegrantPolicy() : r.consentRegrantPolicy();
+        if (s.getConsentRegrantPolicy() != regrantPolicy) changed.add("consentRegrantPolicy");
 
         s.setName(name);
         s.setAddressLine(address);
@@ -105,6 +109,7 @@ public class ClinicSettingsService {
         s.setNotifyMedium(medium);
         s.setCollectGender(collectGender);
         s.setCollectAddress(collectAddress);
+        s.setConsentRegrantPolicy(regrantPolicy);
         s.setUpdatedAt(Instant.now(clock));
         s.setUpdatedBySub(actor.sub());
         s.setUpdatedByName(actor.name());
@@ -295,6 +300,6 @@ public class ClinicSettingsService {
         if (s.isNotifyMedium()) sev.add(AlertSeverity.MEDIUM);
         return new ClinicSettingsDTO(s.getName(), s.getAddressLine(), s.getCity(), s.getProvince(), s.getPostalCode(),
                 s.getPhone(), s.getDefaultLanguage(), sev, s.getUpdatedAt(), s.getUpdatedByName(),
-                s.isCollectGender(), s.isCollectAddress());
+                s.isCollectGender(), s.isCollectAddress(), s.getConsentRegrantPolicy());
     }
 }

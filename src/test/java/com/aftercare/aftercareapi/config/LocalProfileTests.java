@@ -60,7 +60,7 @@ class LocalProfileTests {
     void devTokenReadsStaffEndpoints() throws Exception {
         String t = token();
         mockMvc.perform(get("/api/patients").header("Authorization", "Bearer " + t))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(3));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(3));
         mockMvc.perform(get("/api/patients")).andExpect(status().isUnauthorized());
     }
 

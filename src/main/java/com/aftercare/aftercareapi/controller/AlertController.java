@@ -8,6 +8,9 @@ import com.aftercare.aftercareapi.Enums.AuditResource;
 import com.aftercare.aftercareapi.Services.ActorResolver;
 import com.aftercare.aftercareapi.Services.AuditService;
 import com.aftercare.aftercareapi.Services.AlertService;
+import com.aftercare.aftercareapi.Services.StaffLimiter;
+import com.aftercare.aftercareapi.Services.StaffLimits;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -26,20 +29,24 @@ public class AlertController {
     private final AlertService alertService;
     private final AuditService audit;
     private final ActorResolver actors;
+    private final StaffLimits limits;
 
-    public AlertController(AlertService alertService, AuditService audit, ActorResolver actors) {
+    public AlertController(AlertService alertService, AuditService audit, ActorResolver actors, StaffLimits limits) {
+        this.limits = limits;
         this.alertService = alertService;
         this.audit = audit;
         this.actors = actors;
     }
 
     @GetMapping("/api/alerts")
-    public List<AlertDTO> list(@RequestParam(name = "status", required = false) List<AlertStatus> status,
-                               @AuthenticationPrincipal Jwt jwt) {
+    public ResponseEntity<?> list(@RequestParam(name = "status", required = false) List<AlertStatus> status,
+                                  @AuthenticationPrincipal Jwt jwt) {
+        var refused = limits.charge(actors.from(jwt), StaffLimiter.KIND_LIST, StaffLimits.LIST_MESSAGE);
+        if (refused.isPresent()) return refused.get();
         List<AlertDTO> out = alertService.list(status);
         audit.recordListView(actors.from(jwt), AuditAction.PATIENT_LIST_VIEWED, AuditResource.ALERT,
                 out.stream().map(AlertDTO::patientId).toList(), "list=alerts");
-        return out;
+        return ResponseEntity.ok(out);
     }
 
     @GetMapping("/api/patients/{patientId:\\d+}/alerts")

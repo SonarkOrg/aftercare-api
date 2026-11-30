@@ -74,10 +74,13 @@ final class AccessMatrix {
         add(HttpMethod.POST, "/api/patients/*/duplicate-flags/*/clear", ALL);
         add(HttpMethod.GET, "/api/patients/*/notifications", ALL);
         add(HttpMethod.POST, "/api/patients/*/access-links/revoke", ALL);
+        add(HttpMethod.GET, "/api/patients/*/communications", CLINICAL);
+        add(HttpMethod.POST, "/api/patients/*/communications", CLINICAL);
         add(HttpMethod.POST, "/api/patients/*/follow-ups", CLINICAL);
         add(HttpMethod.GET, "/api/patients/*/follow-ups", CLINICAL);
         add(HttpMethod.POST, "/api/follow-ups/*/access-code", CLINICAL);
         add(HttpMethod.POST, "/api/follow-ups/*/access-code/revoke", CLINICAL);
+        add(HttpMethod.POST, "/api/follow-ups/*/access-code/copied", CLINICAL);
         add(HttpMethod.POST, "/api/follow-ups/*/close", CLINICAL);
         add(HttpMethod.POST, "/api/follow-ups/*/send-link", CLINICAL);
         add(HttpMethod.GET, "/api/patients/*/check-ins", CLINICAL);
@@ -96,6 +99,7 @@ final class AccessMatrix {
         add(HttpMethod.DELETE, "/api/appointments/*", ALL);
         add(HttpMethod.POST, "/api/appointments/*/access-code", ALL);
         add(HttpMethod.POST, "/api/appointments/*/access-code/revoke", ALL);
+        add(HttpMethod.POST, "/api/appointments/*/access-code/copied", CLINICAL);
         add(HttpMethod.POST, "/api/appointments/*/review", CLINICAL);
         add(HttpMethod.POST, "/api/appointments/*/status", ALL);
         add(HttpMethod.POST, "/api/appointments/*/send-link", ALL);
@@ -137,6 +141,9 @@ final class AccessMatrix {
         add(HttpMethod.POST, "/api/staff/*/deactivate", ADMIN_ONLY);
         add(HttpMethod.POST, "/api/staff/*/reactivate", ADMIN_ONLY);
         add(HttpMethod.GET, "/api/reports/summary", CLINICAL);
+        add(HttpMethod.GET, "/api/reports/communications", ADMIN_ONLY);
+        add(HttpMethod.GET, "/api/reports/security-signals", ADMIN_ONLY);
+        add(HttpMethod.POST, "/api/reports/security-signals/*/acknowledge", ADMIN_ONLY);
     }
 
     private AccessMatrix() {

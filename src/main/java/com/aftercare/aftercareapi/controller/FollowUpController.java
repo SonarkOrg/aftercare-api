@@ -11,6 +11,8 @@ import com.aftercare.aftercareapi.Enums.AuditResource;
 import com.aftercare.aftercareapi.Services.AuditService;
 import com.aftercare.aftercareapi.Services.ActorResolver;
 import com.aftercare.aftercareapi.Services.CheckInService;
+import com.aftercare.aftercareapi.Services.StaffLimiter;
+import com.aftercare.aftercareapi.Services.StaffLimits;
 import com.aftercare.aftercareapi.Services.notifications.NotificationService;
 import com.aftercare.aftercareapi.Services.FollowUpService;
 import jakarta.validation.Valid;
@@ -37,9 +39,12 @@ public class FollowUpController {
     private final NotificationService notifications;
     private final ActorResolver actors;
     private final AuditService audit;
+    private final StaffLimits limits;
 
     public FollowUpController(FollowUpService followUpService, CheckInService checkInService,
-                              NotificationService notifications, ActorResolver actors, AuditService audit) {
+                              NotificationService notifications, ActorResolver actors, AuditService audit,
+                              StaffLimits limits) {
+        this.limits = limits;
         this.audit = audit;
         this.followUpService = followUpService;
         this.checkInService = checkInService;
@@ -67,6 +72,12 @@ public class FollowUpController {
         return followUpService.regenerateCode(id, jwt.getSubject());
     }
 
+    @PostMapping("/api/follow-ups/{id:\\d+}/access-code/copied")
+    public ResponseEntity<Void> codeCopied(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        followUpService.recordCodeCopied(id, jwt.getSubject());
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/api/follow-ups/{id:\\d+}/send-link")
     public ResponseEntity<NotificationDTO> sendLink(@PathVariable Long id,
                                                     @RequestBody(required = false) SendLinkRequest body,
@@ -88,13 +99,15 @@ public class FollowUpController {
     }
 
     @GetMapping("/api/check-ins")
-    public List<CheckInDTO> checkInRange(
+    public ResponseEntity<?> checkInRange(
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
             @AuthenticationPrincipal Jwt jwt) {
+        var refused = limits.charge(actors.from(jwt), StaffLimiter.KIND_LIST, StaffLimits.LIST_MESSAGE);
+        if (refused.isPresent()) return refused.get();
         List<CheckInDTO> out = checkInService.listRange(from, to);
         audit.recordListView(actors.from(jwt), AuditAction.PATIENT_LIST_VIEWED, AuditResource.CHECK_IN,
                 out.stream().map(CheckInDTO::patientId).toList(), "list=check-ins");
-        return out;
+        return ResponseEntity.ok(out);
     }
 }

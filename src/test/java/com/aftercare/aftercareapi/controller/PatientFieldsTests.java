@@ -85,10 +85,9 @@ class PatientFieldsTests extends IntegrationTest {
         JsonNode one = json(as(asRole(AccessRole.ADMIN), get("/api/patients/" + id)));
         assertTrue(one.get("gender").isNull(), one.toString());
         assertTrue(one.get("address").isNull(), one.toString());
-        for (JsonNode p : json(as(asRole(AccessRole.ADMIN), get("/api/patients")))) {
-            assertTrue(p.get("gender").isNull(), p.toString());
-            assertTrue(p.get("address").isNull(), p.toString());
-        }
+        // the list rows have no gender or address member at all (PRIV-A-03)
+        String listBody = as(asRole(AccessRole.ADMIN), get("/api/patients?ids=" + id)).getResponse().getContentAsString();
+        assertFalse(listBody.contains("\"gender\"") || listBody.contains("\"address\""), listBody);
         // a PUT without them keeps the stored values and records no gender/address change
         MvcResult put = update(id, "{\"firstName\":\"" + first + "\",\"lastName\":\"Renamed\",\"email\":\"zzz-fields@example.com\"}");
         assertEquals(200, put.getResponse().getStatus(), put.getResponse().getContentAsString());

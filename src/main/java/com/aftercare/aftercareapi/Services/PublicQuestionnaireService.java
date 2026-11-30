@@ -54,13 +54,15 @@ public class PublicQuestionnaireService {
             FollowUp f = link.getFollowUp();
             return new PublicSessionDTO("FOLLOW_UP_CHECKIN", checkInService.existsToday(f),
                     questionnaire(f.getQuestionnaire().getFhirJson()),
-                    new PublicSessionDTO.CheckInInfo(LocalDate.now(clock), f.getEndDate()), null);
+                    new PublicSessionDTO.CheckInInfo(LocalDate.now(clock), f.getEndDate()), null,
+                    accessLinkService.messagesEnabled(link));
         }
         Appointment a = link.getAppointment();
         return new PublicSessionDTO("APPOINTMENT_INTAKE", appointmentService.hasIntake(a.getId()),
                 questionnaire(a.getQuestionnaire().getFhirJson()), null,
                 new PublicSessionDTO.AppointmentInfo(a.getType(),
-                        LocalDateTime.ofInstant(a.getScheduledAt(), clock.getZone()), a.getDurationMinutes(), a.getLocation()));
+                        LocalDateTime.ofInstant(a.getScheduledAt(), clock.getZone()), a.getDurationMinutes(), a.getLocation()),
+                accessLinkService.messagesEnabled(link));
     }
 
     @Transactional

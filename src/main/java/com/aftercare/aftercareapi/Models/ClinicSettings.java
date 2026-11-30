@@ -90,6 +90,11 @@ public class ClinicSettings {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private MessageWording messageWording = MessageWording.NEUTRAL;
+
+    // ---- consent re-grant after a contact change (PRIV-A-45)
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 24)
+    private ConsentRegrantPolicy consentRegrantPolicy = ConsentRegrantPolicy.SECOND_PERSON;
     @Version
     private Long version;
 }

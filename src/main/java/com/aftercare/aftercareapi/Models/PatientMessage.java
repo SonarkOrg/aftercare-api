@@ -36,6 +36,9 @@ public class PatientMessage {
     @Column(length = 255)
     private String staffName;
     private Long accessLinkId;
+    /** Context of the message: the follow-up or the appointment whose link may show it (both null = legacy staff message, shown to no link). */
+    private Long followUpId;
+    private Long appointmentId;
     private Instant readByStaffAt;
     @Column(length = 255)
     private String readByStaffSub;

@@ -38,4 +38,24 @@ public interface PatientMessageRepository extends JpaRepository<PatientMessage, 
     @Modifying
     @Query("update PatientMessage m set m.readByPatientAt = :now where m.patient.id = :patientId and m.sender = com.aftercare.aftercareapi.Enums.MessageSender.STAFF and m.id <= :upToId and m.readByPatientAt is null")
     int markReadByPatient(@Param("patientId") Long patientId, @Param("upToId") Long upToId, @Param("now") Instant now);
+
+    // PRIV-A-44: the public thread of a link sees only the messages of its own follow-up or appointment
+
+    List<PatientMessage> findByPatientIdAndFollowUpIdAndIdLessThanOrderByIdDesc(Long patientId, Long followUpId, Long before, Pageable pageable);
+
+    List<PatientMessage> findByPatientIdAndAppointmentIdAndIdLessThanOrderByIdDesc(Long patientId, Long appointmentId, Long before, Pageable pageable);
+
+    @Query("select count(m) from PatientMessage m where m.patient.id = :patientId and m.followUpId = :ctx and m.sender = com.aftercare.aftercareapi.Enums.MessageSender.STAFF and m.readByPatientAt is null")
+    long countUnreadByPatientAndFollowUp(@Param("patientId") Long patientId, @Param("ctx") Long followUpId);
+
+    @Query("select count(m) from PatientMessage m where m.patient.id = :patientId and m.appointmentId = :ctx and m.sender = com.aftercare.aftercareapi.Enums.MessageSender.STAFF and m.readByPatientAt is null")
+    long countUnreadByPatientAndAppointment(@Param("patientId") Long patientId, @Param("ctx") Long appointmentId);
+
+    @Modifying
+    @Query("update PatientMessage m set m.readByPatientAt = :now where m.patient.id = :patientId and m.followUpId = :ctx and m.sender = com.aftercare.aftercareapi.Enums.MessageSender.STAFF and m.id <= :upToId and m.readByPatientAt is null")
+    int markReadByPatientAndFollowUp(@Param("patientId") Long patientId, @Param("ctx") Long followUpId, @Param("upToId") Long upToId, @Param("now") Instant now);
+
+    @Modifying
+    @Query("update PatientMessage m set m.readByPatientAt = :now where m.patient.id = :patientId and m.appointmentId = :ctx and m.sender = com.aftercare.aftercareapi.Enums.MessageSender.STAFF and m.id <= :upToId and m.readByPatientAt is null")
+    int markReadByPatientAndAppointment(@Param("patientId") Long patientId, @Param("ctx") Long appointmentId, @Param("upToId") Long upToId, @Param("now") Instant now);
 }

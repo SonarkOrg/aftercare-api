@@ -29,4 +29,7 @@ public interface AlertRepository extends JpaRepository<Alert, Long> {
 
     @Query("select a.patient.id, count(a) from Alert a where a.status in (com.aftercare.aftercareapi.Enums.AlertStatus.OPEN, com.aftercare.aftercareapi.Enums.AlertStatus.ACKNOWLEDGED) group by a.patient.id")
     List<Object[]> countUnresolvedByPatient();
+
+    @Query("select a.patient.id, count(a) from Alert a where a.patient.id in :ids and a.status in (com.aftercare.aftercareapi.Enums.AlertStatus.OPEN, com.aftercare.aftercareapi.Enums.AlertStatus.ACKNOWLEDGED) group by a.patient.id")
+    List<Object[]> countUnresolvedByPatientIn(@org.springframework.data.repository.query.Param("ids") java.util.Collection<Long> ids);
 }

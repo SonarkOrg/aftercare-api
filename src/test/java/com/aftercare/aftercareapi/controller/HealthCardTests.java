@@ -113,6 +113,22 @@ class HealthCardTests extends DeskTestData {
     }
 
     @Test
+    void confirmReplaceFalseKeepsTheMismatchAnd409AndAuditsOneProbe() throws Exception {
+        LocalDate dob = LocalDate.of(1950, 3, 5);
+        long id = newPatientWith("Zzz-Test Mismatch", "Mism" + letters(), dob.toString(), null);
+        clinicalNumber(id, namFor(dob, false));
+        String enc = (String) row(id).get("health_number_enc");
+        String hash = (String) row(id).get("health_number_hash");
+        String sub = newStaffSub("RECEPTION");
+        MvcResult r = put(sub, id, "{\"healthNumber\":\"" + namFor(dob, false) + "\",\"confirmReplace\":false}");
+        assertEquals(409, r.getResponse().getStatus(), raw(r));
+        assertEquals("HEALTH_NUMBER_MISMATCH", json(r).get("error").asText());
+        assertEquals(enc, row(id).get("health_number_enc"));
+        assertEquals(hash, row(id).get("health_number_hash"));
+        assertEquals(1, jdbc.queryForObject("select count(*) from audit_events where patient_id = ? and action = 'PATIENT_SEARCHED' and detail = 'by=HEALTH_NUMBER; check=mismatch'", Long.class, id));
+    }
+
+    @Test
     void theInfantRuleReplacesAParentCardOnlyWithANumberThatFitsTheBirthDate() throws Exception {
         LocalDate parentDob = LocalDate.of(1985, 5, 6);
         long parent = newPatientWith("Zzz-Test Parent", "Par" + letters(), parentDob.toString(), null);
@@ -263,7 +279,7 @@ class HealthCardTests extends DeskTestData {
     }
 
     @Test
-    void receptionCanNeverRevealOrReplaceAClinicalNumber() throws Exception {
+    void receptionCannotRevealOrUseTheClinicalNumberEndpoints() throws Exception {
         long id = newPatientWith("Zzz-Test Guard", "Guard" + letters(), "1955-08-09", null);
         clinicalNumber(id, namFor(LocalDate.of(1955, 8, 9), false));
         String sub = newStaffSub("RECEPTION");
@@ -310,6 +326,6 @@ class HealthCardTests extends DeskTestData {
 
     @Test
     void theRequestRecordNeverPrintsItsContent() {
-        assertEquals("HealthCardRequest[***]", new HealthCardRequest("TREM68541212", "2027-03", true, null).toString());
+        assertEquals("HealthCardRequest[***]", new HealthCardRequest("TREM68541212", "2027-03", true, null, Boolean.TRUE).toString());
     }
 }

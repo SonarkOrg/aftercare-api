@@ -25,5 +25,13 @@ public enum AuditAction {
     ALERT_ACKNOWLEDGED, ALERT_RESOLVED,
     LINK_OPENED, LINK_SUBMITTED, LINK_THREAD_VIEWED, LINK_LOOKUP_FAILED,
     // PRIV-A-06 link revocation, PRIV-A-40 privacy gates
-    ACCESS_LINK_REVOKED, PRIVACY_GATE_CHANGED
+    ACCESS_LINK_REVOKED, PRIVACY_GATE_CHANGED,
+    // PRIV-A-44 staff display / copy of a plaintext link code
+    ACCESS_LINK_CODE_SHOWN, ACCESS_LINK_CODE_COPIED,
+    // PRIV-A-45 consent re-granted after a contact change, notice to the old contact queued
+    CONTACT_CONSENT_REGRANTED, CONTACT_CHANGE_NOTICE_QUEUED,
+    // PRIV-A-05 staff rate limits and security signals
+    STAFF_LIMIT_REACHED, SECURITY_SIGNAL_ACKNOWLEDGED,
+    // PRIV-A-25 art. 265 communications register
+    COMMUNICATION_RECORDED
 }

@@ -99,6 +99,12 @@ public class AppointmentController {
         return appointmentService.regenerateCode(id, actors.from(jwt));
     }
 
+    @PostMapping("/api/appointments/{id:\\d+}/access-code/copied")
+    public ResponseEntity<Void> codeCopied(@PathVariable Long id, @AuthenticationPrincipal Jwt jwt) {
+        appointmentService.recordCodeCopied(id, actors.from(jwt));
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/api/appointments/{id:\\d+}/send-link")
     public ResponseEntity<NotificationDTO> sendLink(@PathVariable Long id,
                                                     @RequestBody(required = false) SendLinkRequest body,

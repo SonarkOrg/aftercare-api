@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-05 (`docs/compliance/README.md`, `efvp-produit.md` §10 and §8.2); risks R-06, R-10, R-18 |
 | Severity / gate | High / Prod |
-| Status | todo |
+| Status | implemented, awaiting lead verification (wave 3a) |
 | Type | code |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged (`DeskLimiter` pattern, controller-built 429 with `Retry-After`); PRIV-A-02 (complete read rows feed the daily summary). PRIV-A-27 adds real-time signal kinds to the table created here. |
@@ -116,3 +116,39 @@ Overlap with 1B (§11.7): **yes** — `DeskLimiter.java`, `DeskProperties.java`,
 - Real-time signals (`NOT_STAFF`, failed links, 429 bursts) and external alerting: PRIV-A-27.
 - [PO] Thresholds (80 distinct patients/day, 10 reveals/day, 20 reveals/hour) are vendor defaults for a small clinic;
   the clinic sets its own in the annex.
+
+## Wave 3a build notes
+
+### What was built
+- `StaffLimiter` wired in `PatientFileController` (reveal, `KIND_REVEAL`) and `StaffAccessDeniedHandler` (denial, `KIND_DENIAL`); new `StaffLimitProperties` (`@DefaultValue` record, like `DeskProperties`), a `StaffLimits` helper that builds the 429, and the patient list bucket in `UserController.getPatientList`.
+- `V12__staff_limits_and_signals.sql`, `StaffActivitySummaryJob` (cron `0 40 2 * * *`), and the security-signals endpoints with their rules at `AccessPolicy.java:151-152` and rows at `AccessMatrix.java:142-143` (ADMIN_ONLY).
+- Verifier result: backend 1558 tests, 0 failures, 0 errors, 5 skipped (the 5 are `JdbcDbRoleInspectorPgTests`, which need `AFTERCARE_PG_ADMIN_*`); Karma 1538 SUCCESS; build initial total 629.75 kB (budget 650 kB); `i18n:check` 0 findings. Acceptance 1-9 pass in those green suites (test bodies for 1-5 and 6-9 were not re-read by the verifier). The patient-list fix is covered by `StaffLimitListTests.typedPatientSearchFirstPageIsNotChargedButPagingAndBlankAre`.
+- Not yet done: live curl and Playwright checks (390 px signals card, real Retry-After text, acknowledge round trip, role checks). The API on 8080 is the old build and was not restarted.
+
+### Cut from scope and why
+- Exact hourly refill (20 and 30 tokens per hour sustained): needs a fractional-refill `TokenBucket`; with the int `refillPerMinute` the reveal and denial buckets sustain 60/h after the burst. Reason: it changes `TokenBucket`, used by the public limiter, and is not needed for the acceptance tests.
+- Counting `APPOINTMENT_LIST_VIEWED` and `PATIENT_SEARCHED` in the distinct-patients signal: the ticket list is built as written, because adding them makes every busy front desk pass 80 patients per day.
+- Per-clinic editable thresholds (80, 10, 20, 600, 30): the ticket says vendor defaults in properties only, and the editing UI is not in the ticket.
+- Shared-store buckets for several instances (A-21), real-time signals and external alerting (A-27).
+- README/EFVP text updates (docs/compliance README, `efvp-produit` R-06/R-10/R-18 wording) and the live deployment doc line "effective limit = value x instances": left to the lead after verification, not planned as a code increment.
+- Rate limiting `GET /api/appointments/arrivals`, `/api/patients/search` (already `DeskLimiter`) and unread-count polling: not in the ticket list, and they poll or are already limited.
+
+### Deviations from the ticket
+- "Current state" says NOT_STAFF writes nothing; the code now audits NOT_STAFF per matched rule with its own throttle (`StaffAccessDeniedHandler.java:79-99`, added by A-02). Only the FORBIDDEN branch (`:101-110`, keyed on the raw path) is the R-10 flood, so denial limiting applies to that branch only, as item 4 says.
+- Ticket line numbers have moved (reveal is `PatientFileController.java:74-81`, denial constants `StaffAccessDeniedHandler.java:42-43`); use method names.
+- The list is `UserController.java:57`, not unaudited: it already calls `recordListView` (A-02) and is paged with `?q=`, `?ids=`, `?activeFollowUp=` (A-03). A-03 left "rate limit for q via A-05" open. Decision taken: charge blank `q`, `ids`, `activeFollowUp` and `page > 0`; the first page of a typed `q` is not charged (web debounce 400 ms).
+- `DeskLimiter` refills `max(1, perHour/60)` tokens per minute and `TokenBucket` takes an int `refillPerMinute`, so reveals 20/h and denials 30/h sustain 60/h after the burst. Acceptance 2 (one more reveal after 3 minutes) passes either way.
+- Properties: defaults live in `StaffLimitProperties` and are documented in the main `application.yml`; `src/test/resources/application.yml` shadows the main yml, so `aftercare.staff-limits.*=0` is set there. Otherwise shared role subs (`AccessMatrixTests`, frozen `MutableClock`) would hit the 30 denials/h bucket and later 403 assertions would turn into 429. Limit tests use their own context.
+- Migration is `V12__staff_limits_and_signals.sql` (V11 is the last existing); `MigrationTests.v1ToV11AreAppliedSuccessfully` becomes v1ToV12 with a new test. `audit_events_action_check` is re-created from the V11 list plus `STAFF_LIMIT_REACHED` and `SECURITY_SIGNAL_ACKNOWLEDGED`; the resource CHECK needs no change.
+- `recordListView` and desk searches write `APPOINTMENT_LIST_VIEWED` / `PATIENT_SEARCHED`, which are not in the ticket's list (see question 2). `recordListView` dedupes per actor+patient+action+detail+day.
+- Rules use `AUDIT_READ`; it is also granted additively to any staff member flagged `privacyOfficer`, so a flagged nurse can read and acknowledge signals although the matrix says ADMIN_ONLY (consistent with `/api/audit`). Acceptance 7 still holds for the seeded nurse.
+- The web card goes in the Privacy page (`components/privacy/`, route `/privacy`, AUDIT_READ), above `<app-access-log>`, not under `settings/access-log`; `privacy.component.spec.ts` needs a stub for the new selector.
+- The reveal 429 message with minutes does not fit `ApiErrorsService.text` (no params), so `patient-medical` needs a RATE_LIMITED branch reading `details.retryAfterSeconds` with `{n: Math.max(1, ceil(s/60))}`, key in the core dictionary. The new list message needs its own `API_MESSAGE_KEYS` row plus core.fr/en keys.
+- `DeskProbes.tooMany()` hard-codes the desk messages, so `StaffLimits` is a new helper; first-refusal audit uses `recordAccess(patientId=null)` with resource ENDPOINT.
+
+### Open questions
+1. Is 60/h sustained for reveals and denials acceptable, or is fractional refill needed? (owner or privacy officer)
+2. Should `APPOINTMENT_LIST_VIEWED` and `PATIENT_SEARCHED` count toward distinct patients per day? (privacy officer)
+3. A scripted client can vary `q` at page 0 without spending a list token (still audited, 2-character minimum). Should typed `q` get its own larger bucket, for example 3000 per hour? (lead and privacy officer; nit, not a blocker)
+4. The working tree mixes A-03, A-44, A-45 and A-05 changes and `Models/Dto/PatientSummaryDTO.java` shows as deleted; the lead splits the commits and confirms the deletion was intended.
+5. The main-yml shadowing lesson is duplicated in the web CLAUDE.md journal; the lead removes the duplicate.

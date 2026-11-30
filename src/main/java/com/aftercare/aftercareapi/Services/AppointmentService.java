@@ -156,6 +156,7 @@ public class AppointmentService {
         audit.recordChange(who, AuditAction.APPOINTMENT_CREATED, patient.getId(), AuditResource.APPOINTMENT, a.getId(), null);
         audit.recordChange(who, AuditAction.ACCESS_LINK_ISSUED, patient.getId(), AuditResource.APPOINTMENT, a.getId(),
                 "source=create");
+        auditCodeShown(who, patient.getId(), a.getId(), code, "source=create");
         recordStaff(a, ActivityKind.APPOINTMENT_CREATED, now, actor,
                 Texts.humanize(a.getType()) + " scheduled for " + DATE_TIME.format(toLocal(scheduled)),
                 ActivityTexts.appointmentCreated(a.getType(), DATE_TIME.format(toLocal(scheduled))));
@@ -435,6 +436,14 @@ public class AppointmentService {
         return CurrentStaff.has(Permission.CLINICAL_READ) ? code : null;
     }
 
+    /** PRIV-A-44: writes ACCESS_LINK_CODE_SHOWN (resource id = link id) in this transaction when the response will carry the code. */
+    private void auditCodeShown(Actor who, Long patientId, Long appointmentId, String code, String detail) {
+        if (codeFor(code) != null) {
+            accessLinkService.currentLinkId(false, appointmentId).ifPresent(linkId ->
+                    audit.recordChange(who, AuditAction.ACCESS_LINK_CODE_SHOWN, patientId, AuditResource.ACCESS_LINK, linkId, detail));
+        }
+    }
+
     /** The clinician name is free text: a health number pasted into it must not be stored (spec 3.1.12). */
     private static void rejectHealthNumberShaped(String field, String value) {
         if (HealthNumbers.looksLikeHealthNumber(value)) {
@@ -453,8 +462,17 @@ public class AppointmentService {
         String code = accessLinkService.issueForAppointment(a, actor.sub());
         audit.recordChange(actor, AuditAction.ACCESS_LINK_ISSUED, a.getPatient().getId(), AuditResource.APPOINTMENT, a.getId(),
                 "source=regenerate");
+        auditCodeShown(actor, a.getPatient().getId(), a.getId(), code, "source=regenerate");
         log.info("Regenerated access link for appointment {}", id);
         return new AppointmentWithCodeDTO(single(a, now), codeFor(code));
+    }
+
+    /** PRIV-A-44: the web reports that a staff member copied the plaintext code (one audit row per copy). */
+    @Transactional
+    public void recordCodeCopied(Long id, Actor actor) {
+        Appointment a = appointmentRepository.findById(id).orElseThrow(() -> ApiException.notFound("Appointment not found"));
+        Long linkId = accessLinkService.currentLinkId(false, a.getId()).orElseThrow(() -> ApiException.notFound("Appointment has no active link"));
+        audit.recordChange(actor, AuditAction.ACCESS_LINK_CODE_COPIED, a.getPatient().getId(), AuditResource.ACCESS_LINK, linkId, null);
     }
 
     @Transactional

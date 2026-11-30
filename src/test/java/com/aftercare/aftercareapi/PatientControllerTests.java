@@ -110,8 +110,9 @@ class PatientControllerTests extends IntegrationTest {
 						.content(patientJson("Alice", "alice@example.com")))
 				.andExpect(status().isOk())
 				.andExpect(jsonPath("$.contactConsent").value("GRANTED"));
-		JsonNode list = objectMapper.readTree(mockMvc.perform(get("/api/patients").with(staffAs(SUB_ADMIN)))
-				.andReturn().getResponse().getContentAsString());
+		JsonNode list = objectMapper.readTree(mockMvc.perform(get("/api/patients?ids=" + id).with(staffAs(SUB_ADMIN)))
+				.andReturn().getResponse().getContentAsString()).get("items");
+		org.junit.jupiter.api.Assertions.assertEquals(1, list.size());
 		for (JsonNode n : list) {
 			if (n.get("id").asLong() == id) {
 				org.junit.jupiter.api.Assertions.assertEquals("GRANTED", n.get("contactConsent").asText());
@@ -131,7 +132,7 @@ class PatientControllerTests extends IntegrationTest {
 		createPatient();
 		mockMvc.perform(get("/api/patients").with(staffAs(SUB_ADMIN)))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$").isArray());
+				.andExpect(jsonPath("$.items").isArray()).andExpect(jsonPath("$.hasMore").isBoolean());
 	}
 
 	@Test
@@ -151,8 +152,8 @@ class PatientControllerTests extends IntegrationTest {
 		JsonNode f = newFollowUp(withFollowUp, "VISCERAL_SURGERY", "2026-10-13", null);
 		mockMvc.perform(post("/api/public/q/" + f.get("accessCode").asText()).contentType(MediaType.APPLICATION_JSON)
 				.content(checkInBody(8, null, false))).andExpect(status().isCreated());
-		JsonNode list = objectMapper.readTree(mockMvc.perform(get("/api/patients").with(staffAs(SUB_ADMIN)))
-				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+		JsonNode list = objectMapper.readTree(mockMvc.perform(get("/api/patients?ids=" + plain + "," + withFollowUp).with(staffAs(SUB_ADMIN)))
+				.andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get("items");
 		JsonNode a = null;
 		JsonNode b = null;
 		long prev = 0;
