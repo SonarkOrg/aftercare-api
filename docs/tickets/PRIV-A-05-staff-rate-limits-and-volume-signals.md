@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-05 (`docs/compliance/README.md`, `efvp-produit.md` §10 and §8.2); risks R-06, R-10, R-18 |
 | Severity / gate | High / Prod |
-| Status | implemented, awaiting lead verification (wave 3a) |
+| Status | done (api 977198f, web 6b9aabf); nightly summary job covered by tests only |
 | Type | code |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged (`DeskLimiter` pattern, controller-built 429 with `Retry-After`); PRIV-A-02 (complete read rows feed the daily summary). PRIV-A-27 adds real-time signal kinds to the table created here. |

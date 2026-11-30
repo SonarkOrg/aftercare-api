@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-25 (`docs/compliance/README.md`, `efvp-produit.md` §10, §5.1, §5.4); risk R-51 (non-compliance) |
 | Severity / gate | Critical / Prod |
-| Status | partly implemented (wave 3a): code and tests done; open decision on purge-with-file, commit sha, README/EFVP R-51 update and A-10 purge-list entry still missing |
+| Status | done (api 977198f, web 6b9aabf); open for the privacy officer: register rows are purged with an empty file, art. 77 provider sends not registered; add the table to the A-10 purge list |
 | Type | code |
 | Size | M (1-2 days) |
 | Depends on | Phase 1B merged; PRIV-A-23 (page + non-admin reader). Hooks are called later by A-11 (export) and phase 3 (delegation). Privacy officer: whether art. 77 sends (host, SMTP relay, SMS provider) are entered — default **no**. |

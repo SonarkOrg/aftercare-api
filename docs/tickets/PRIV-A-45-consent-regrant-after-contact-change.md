@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-45 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.2, appendix A); risk R-43 (rank 3, 12 → 6) |
 | Severity / gate | Critical / Prod |
-| Status | partly implemented (wave 3a): live API role-matrix/consent flow and 390 px settings-radio checks not yet run (API on 8080 must restart to load V10/V11); commit A-44 (V10) before or with A-45 (V11) |
+| Status | done (api 977198f, web 6b9aabf); open for the privacy officer: desk first-answer path accepts another person without a basis (DESK_UNSPECIFIED) |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (V8 adds `patients.email_changed_at` / `phone_changed_at` stamped by `PatientService.update`). Privacy officer: which of the three EFVP options the clinic uses (setting below, safe default built) and the wording of the old-contact notice. |

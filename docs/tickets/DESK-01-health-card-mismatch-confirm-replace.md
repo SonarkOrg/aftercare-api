@@ -4,7 +4,7 @@
 |---|---|
 | Source | Owner decision 2026-11-30 ("it should ask are you sure and say it doesn't seem to match, but we can still enforce"); 1B review finding (HEALTH_NUMBER_MISMATCH) |
 | Severity / gate | Medium / 1A(EFVP) desk |
-| Status | implemented, awaiting lead verification (wave 3a) |
+| Status | done (api 977198f, web 6b9aabf) |
 | Type | code |
 | Size | S-M |
 | Depends on | A-40 gates (already done), 1B desk code |

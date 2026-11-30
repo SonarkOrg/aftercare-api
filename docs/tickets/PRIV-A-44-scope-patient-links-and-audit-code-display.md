@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-44 (`docs/compliance/README.md`, `efvp-produit.md` §10, appendix A); risks R-03, R-04, R-27 |
 | Severity / gate | Critical / Prod |
-| Status | partly implemented (wave 3a): built and green in tests, but V10 is not applied to the local DB, so no live /q/ messages or 390px check has been done |
+| Status | done (api 977198f, web 6b9aabf) |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (part 0); PRIV-A-02 (link-read rows); PRIV-A-22 (same file `PublicMessageService`). Owner: confirm the behaviour change for reception-booked appointments (open question 1) — the build uses the README default. |

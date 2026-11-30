@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-03 (`docs/compliance/README.md`, `efvp-produit.md` §10); risk R-06 |
 | Severity / gate | High / Prod |
-| Status | partly implemented (wave 3a): five owner decisions are still open (keep activeFollowUp=true, triage on loaded rows only, drop dashboard Call action, rate limit for q via A-05, acceptance 6 bound of 8 statements) |
+| Status | done (api 977198f, web 6b9aabf); open owner decisions listed in the report (status filters act on loaded rows, dashboard Call action dropped) |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (name keys `first_name_key`/`last_name_key`/`name_tokens`, `NameKeys`, `PatientSearchService`); PRIV-A-02 (generalised `recordListView`) |

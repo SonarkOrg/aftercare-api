@@ -22,12 +22,12 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 
 | ID | Ticket | Severity | Gate | Size | Batch | Status |
 |---|---|---|---|---|---|---|
-| DESK-01 | [Card mismatch: confirm and replace](DESK-01-health-card-mismatch-confirm-replace.md) | Medium | 1A(EFVP) | S-M | Wave 3a | implemented, awaiting lead verification (wave 3a) |
+| DESK-01 | [Card mismatch: confirm and replace](DESK-01-health-card-mismatch-confirm-replace.md) | Medium | 1A(EFVP) | S-M | Wave 3a | done (api 977198f, web 6b9aabf) |
 | A-01 | [Remove the stored NAM mask](PRIV-A-01-remove-nam-mask.md) | Critical | Prod | M | B1 | done (api 38f88c6, web fcb5037) |
 | A-02 | [Audit every patient read](PRIV-A-02-audit-every-patient-read.md) | Critical | Prod | L | B1 | done (api 38f88c6, web fcb5037) |
-| A-03 | [Page and minimise the patient list](PRIV-A-03-page-and-minimise-patient-list.md) | High | Prod | L | B2 | partly implemented (wave 3a): five owner decisions are still open (keep activeFollowUp=true, triage on loaded rows only, drop dashboard Call action, rate limit for q via A-05, acceptance 6 bound of 8 statements) |
+| A-03 | [Page and minimise the patient list](PRIV-A-03-page-and-minimise-patient-list.md) | High | Prod | L | B2 | done (api 977198f, web 6b9aabf) |
 | A-04 | [Idle logout, MFA, short tokens](PRIV-A-04-staff-session-idle-logout-and-mfa.md) | Critical | Prod | L | B2/B3 | todo |
-| A-05 | [Staff rate limits and volume signals](PRIV-A-05-staff-rate-limits-and-volume-signals.md) | High | Prod | M | B2 | implemented, awaiting lead verification (wave 3a) |
+| A-05 | [Staff rate limits and volume signals](PRIV-A-05-staff-rate-limits-and-volume-signals.md) | High | Prod | M | B2 | done (api 977198f, web 6b9aabf) |
 | A-06 | [Link revocation and log redaction](PRIV-A-06-link-revocation-and-log-redaction.md) | High | Prod | M | B1 | done (api 38f88c6, web fcb5037) |
 | A-07 | [Art. 7 access restrictions](PRIV-A-07-art-7-access-restrictions.md) | Critical | Prod | L | B2 | todo |
 | A-08 | [Deployment baseline](PRIV-A-08-deployment-baseline.md) | Critical | Prod | L | B1 code / B3 | todo |
@@ -48,7 +48,7 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-22 | [Role label on patient link](PRIV-A-22-hide-staff-names-on-patient-link.md) | Low | 1B(EFVP) | S | B1 | done (api 47fe83c, web a032fc2) |
 | A-23 | [Privacy officer audit access](PRIV-A-23-privacy-officer-audit-grant.md) | High | Prod | M | B1 | done (api 38f88c6, web fcb5037) |
 | A-24 | [Annual access review report](PRIV-A-24-annual-access-review-report.md) | Medium | Prod | M | B2 | todo |
-| A-25 | [Art. 265 communications register](PRIV-A-25-art-265-communications-register.md) | Critical | Prod | M | B2 | partly implemented (wave 3a) |
+| A-25 | [Art. 265 communications register](PRIV-A-25-art-265-communications-register.md) | Critical | Prod | M | B2 | done (api 977198f, web 6b9aabf) |
 | A-26 | [Minors 14-17 contact holder](PRIV-A-26-minors-contact-holder.md) | High | Prod | L | B2 | todo |
 | A-27 | [Security alerting and runbook](PRIV-A-27-security-alerting-and-incident-runbook.md) | High | Prod | M | B3 | todo |
 | A-28 | [Vendor access, synthetic data only](PRIV-A-28-vendor-access-and-synthetic-data.md) | High | Prod | M | B1 checks / B3 | todo |
@@ -60,13 +60,13 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-41 | [Gate: pre-visit](PRIV-A-41-gate-previsit.md) | High | 1B(EFVP) | M | B2 | todo |
 | A-42 | [Gate: portal](PRIV-A-42-gate-portal.md) | Critical | 2 | M | B3 | todo |
 | A-43 | [Gate: delegation](PRIV-A-43-gate-delegation.md) | Critical | 3 | S/M | B3 | todo |
-| A-44 | [Scope links, audit code display](PRIV-A-44-scope-patient-links-and-audit-code-display.md) | Critical | Prod | L | B2 (part 0 in 1B) | partly implemented (wave 3a): built and green in tests, but V10 is not applied to the local DB, so no live /q/ messages or 390px check has been done |
-| A-45 | [Consent re-grant after contact change](PRIV-A-45-consent-regrant-after-contact-change.md) | Critical | Prod | L | B2 (desk part B1) | partly implemented (wave 3a): live API and 390 px checks pending; commit A-44 before A-45 |
+| A-44 | [Scope links, audit code display](PRIV-A-44-scope-patient-links-and-audit-code-display.md) | Critical | Prod | L | B2 (part 0 in 1B) | done (api 977198f, web 6b9aabf) |
+| A-45 | [Consent re-grant after contact change](PRIV-A-45-consent-regrant-after-contact-change.md) | Critical | Prod | L | B2 (desk part B1) | done (api 977198f, web 6b9aabf) |
 | A-46 | [SMTP TLS required](PRIV-A-46-smtp-tls-required.md) | High | Prod | S | B1 | done (api 47fe83c, web a032fc2) |
 | A-47 | [Supported Spring Boot, dependency scan](PRIV-A-47-supported-spring-boot-and-dependency-scanning.md) | High | Prod | L | B2 | todo |
 | A-48 | [Catch-all exception handler](PRIV-A-48-catch-all-exception-handler.md) | Medium | Prod | S/M | B1 | done (api 47fe83c, web a032fc2) |
 | A-49 | [No silent "sent"](PRIV-A-49-no-silent-sent.md) | High | Prod | M | B1 | done (api 47fe83c, web a032fc2) |
-| A-50 | [Per-clinic deployment model](PRIV-A-50-per-clinic-deployment-model.md) | Critical | Prod | S | B2 | implemented, awaiting lead verification (wave 3a) |
+| A-50 | [Per-clinic deployment model](PRIV-A-50-per-clinic-deployment-model.md) | Critical | Prod | S | B2 | done (api 977198f, web 6b9aabf) |
 | A-51 | [Defer thread load on patient page](PRIV-A-51-defer-thread-load-on-patient-page.md) | Medium | Prod | S-M | B1 | done (api 47fe83c, web a032fc2) |
 | A-52 | [DB roles and profile guard](PRIV-A-52-database-roles-and-profile-guard.md) | High | Prod | M | B1 (first) | done (api 47fe83c, web a032fc2) |
 | A-53 | [Clinical validation gate](PRIV-A-53-clinical-validation-gate.md) | Critical | Prod | M | B2 | todo |

@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-50 (`docs/compliance/README.md`, `efvp-produit.md` §1.5, §10, §12.2 point 12); risks R-13, R-55 |
 | Severity / gate | Critical / Prod |
-| Status | implemented, awaiting lead verification (wave 3a) |
+| Status | done (api 977198f, web 6b9aabf) |
 | Type | ops-doc + a test |
 | Size | S (< ½ day) |
 | Depends on | PRIV-A-08 (same `docs/deployment/` folder); owner/ops: Auth0 tenant vs Organizations |
