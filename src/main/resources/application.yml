@@ -1,4 +1,8 @@
 spring:
+  http:
+    converters:
+      # Boot 4 defaults to Jackson 3; this code still builds Jackson 2 trees (see JacksonCompatConfigTests).
+      preferred-json-mapper: jackson2
   web:
     # Pin the API locale: Bean Validation messages stay English whatever Accept-Language the browser sends
     # (the frontend maps them to French by pattern; see README "Staff UI language").

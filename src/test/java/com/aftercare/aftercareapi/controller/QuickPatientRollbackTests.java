@@ -3,7 +3,7 @@ package com.aftercare.aftercareapi.controller;
 import com.aftercare.aftercareapi.Services.PhiCrypto;
 import com.aftercare.aftercareapi.support.DeskTestData;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.time.LocalDate;
@@ -16,7 +16,7 @@ import static org.mockito.Mockito.doThrow;
 /** A failure after the insert of a quick create rolls the patient back (own context: PhiCrypto is a spy). */
 class QuickPatientRollbackTests extends DeskTestData {
 
-    @SpyBean
+    @MockitoSpyBean
     PhiCrypto crypto;
 
     @Test

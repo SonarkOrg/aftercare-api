@@ -28,7 +28,6 @@ import org.springframework.security.oauth2.server.resource.authentication.JwtAut
 import org.springframework.security.oauth2.server.resource.web.authentication.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.util.Assert;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
@@ -85,7 +84,7 @@ public class SecurityConfig {
                             .requestMatchers("/api/public/**").permitAll();
                     // The whole matrix lives in AccessPolicy. Order matters: first match wins.
                     for (AccessPolicy.Rule rule : AccessPolicy.RULES) {
-                        var matcher = AntPathRequestMatcher.antMatcher(rule.method(), rule.pattern());
+                        var matcher = AccessPolicy.matcher(rule);
                         if (rule.permission() == null) {
                             authorize.requestMatchers(matcher).authenticated();
                         } else {

@@ -1,0 +1,68 @@
+# PRIV-A-47 (EFVP A-47, risk R-48): first CI pipeline of the API repo.
+# - build: the full suite on Java 17 (the pom baseline), exactly as a developer runs it.
+# - dependency-scan: SBOM of the resolved Maven tree -> osv-scanner (no API key) -> DependencyGate, which fails on every
+#   High/Critical advisory without a non-expired entry in docs/security/dependency-waivers.md.
+# Action and tool versions are exact tags. Resolving them to commit SHAs is an operator step (docs/deployment/dependency-updates.md).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build and test (Java 17)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Build and test
+        run: mvn -B -ntp verify
+
+  dependency-scan:
+    name: Dependency scan (High and Critical block)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4.7.1
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      # osv-scanner 2.7.1 needs Go 1.27.3 or newer (its go.mod).
+      - uses: actions/setup-go@v5.5.0
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Resolve the dependency tree into an SBOM
+        run: mvn -B -ntp -q org.cyclonedx:cyclonedx-maven-plugin:2.9.3:makeBom -DoutputFormat=json -DoutputName=bom.cdx
+      - name: Compile the gate and print its classpath
+        run: mvn -B -ntp -q test-compile dependency:build-classpath -Dmdep.outputFile=target/cp.txt
+      - name: Install osv-scanner
+        run: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+      - name: Scan the SBOM (public OSV database, no API key)
+        run: |
+          set +e
+          "$(go env GOPATH)/bin/osv-scanner" scan source -L target/bom.cdx.json --format json --output-file target/osv.json
+          rc=$?
+          # 0 = nothing found, 1 = advisories found (the gate below decides); anything else is a scanner failure
+          if [ "$rc" -gt 1 ]; then exit "$rc"; fi
+      - name: Gate (waivers last at most 30 days)
+        run: java -cp "target/test-classes:target/classes:$(cat target/cp.txt)" com.aftercare.aftercareapi.support.DependencyGate target/osv.json docs/security/dependency-waivers.md

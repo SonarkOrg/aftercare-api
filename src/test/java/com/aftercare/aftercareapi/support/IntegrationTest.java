@@ -4,9 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -30,7 +30,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @Import(TestClockConfig.class)
 public abstract class IntegrationTest {
 
-    @MockBean
+    @MockitoBean
     protected JwtDecoder jwtDecoder;
     @Autowired
     protected MockMvc mockMvc;
@@ -164,7 +164,7 @@ public abstract class IntegrationTest {
         });
     }
 
-    protected static MockHttpServletRequestBuilder staff(MockHttpServletRequestBuilder b) {
+    protected static <B extends org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder<B>> B staff(B b) {
         return b.with(jwt().jwt(j -> j.subject("auth0|nurse-a")));
     }
 
@@ -182,7 +182,7 @@ public abstract class IntegrationTest {
         return staffAs(sub, null);
     }
 
-    protected MvcResult as(RequestPostProcessor who, MockHttpServletRequestBuilder b) throws Exception {
+    protected <B extends org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder<B>> MvcResult as(RequestPostProcessor who, B b) throws Exception {
         return mockMvc.perform(b.with(who)).andReturn();
     }
 
@@ -205,10 +205,11 @@ public abstract class IntegrationTest {
         return json(r).get("id").asLong();
     }
 
-    protected MockHttpServletRequestBuilder multipart(String url, MockMultipartFile file, String category, String title) {
-        MockHttpServletRequestBuilder b = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(url);
+    protected org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder multipart(String url, MockMultipartFile file, String category, String title) {
+        // Spring Framework 7: the multipart builder no longer extends MockHttpServletRequestBuilder.
+        var b = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart(url);
         if (file != null) {
-            ((org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder) b).file(file);
+            b.file(file);
         }
         if (category != null) {
             b.param("category", category);
@@ -233,7 +234,7 @@ public abstract class IntegrationTest {
         return new MockMultipartFile("file", name, "text/plain", PDF.getBytes(java.nio.charset.StandardCharsets.ISO_8859_1));
     }
 
-    protected MvcResult call(MockHttpServletRequestBuilder b) throws Exception {
+    protected <B extends org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder<B>> MvcResult call(B b) throws Exception {
         return mockMvc.perform(staff(b)).andReturn();
     }
 
@@ -290,7 +291,10 @@ public abstract class IntegrationTest {
     /** A short unique string for names and other test data (letters and digits only). */
     protected static String uniqueSuffix() {
         // starts with a letter: "Zzz-Test-" + eight leading digits would look like a health number (4 letters, separator, 8 digits)
-        return "x" + UUID.randomUUID().toString().replace("-", "").substring(0, 9);
+        // A letter in the middle caps every digit run at 4, so no name built from this suffix can contain 8 digits in a row
+        // (a plain random hex tail did, about 2 % of the time, and made registrations answer 400).
+        String hex = UUID.randomUUID().toString().replace("-", "");
+        return "x" + hex.substring(0, 4) + "k" + hex.substring(4, 8);
     }
 
     /**

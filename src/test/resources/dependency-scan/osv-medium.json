@@ -1,0 +1,1 @@
+{"results":[{"source":{"path":"/work/pom.xml","type":"lockfile"},"packages":[{"package":{"name":"org.example:meh-lib","version":"2.0.0","ecosystem":"Maven"},"vulnerabilities":[{"id":"GHSA-mmmm-mmmm-mmmm","aliases":["CVE-2099-0002"]}],"groups":[{"ids":["GHSA-mmmm-mmmm-mmmm"],"max_severity":"5.3"}]}]}]}

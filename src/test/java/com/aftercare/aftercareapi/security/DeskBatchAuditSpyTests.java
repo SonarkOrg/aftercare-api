@@ -6,7 +6,7 @@ import com.aftercare.aftercareapi.Services.AuditService;
 import com.aftercare.aftercareapi.support.DeskTestData;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
-import org.springframework.boot.test.mock.mockito.SpyBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.*;
 /** PRIV-A-40 acceptance 5: a search that returns 3 patients is audited by ONE batch call that writes 3 rows, never one call per row. */
 class DeskBatchAuditSpyTests extends DeskTestData {
 
-    @SpyBean
+    @MockitoSpyBean
     AuditService audit;
 
     @Test

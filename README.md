@@ -319,10 +319,19 @@ The scheduled purge is **disabled by default** and runs in **dry-run** mode unti
 - Flyway undo and repair tooling; Testcontainers-based Postgres tests in CI (needs Docker); PHI key rotation for `health_number_enc` and `code_enc`.
 - A global audit export (CSV) and anomaly alerts (many reveals or denials).
 
+## Build and CI
+
+The build needs **Java 17** (the pom baseline; newer JDKs compile it too but do not prove the baseline) and Maven. CI
+(`.github/workflows/ci.yml`) runs `mvn -B -ntp verify` and a dependency scan that fails on High/Critical advisories without
+a non-expired waiver (`docs/security/dependency-waivers.md`). The supported Spring Boot line, the update schedule, the fix
+SLA and the operator steps are in [docs/deployment/dependency-updates.md](docs/deployment/dependency-updates.md).
+
 ## Running tests
 
 ```
-mvn -B clean test
+mvn -B -ntp verify
 ```
+
+(`mvn -B clean test` runs the same tests without packaging; never run `clean` under a running devtools app.)
 
 Tests use an in-memory H2 database (PostgreSQL mode), run Flyway and then `ddl-auto: validate`, and use a mocked `JwtDecoder`, so they need neither Postgres nor network access. Staff in tests are seeded by `IntegrationTest` (`test|admin`, `test|physician`, `test|nurse`, `test|reception`, an inactive member, and the legacy `auth0|nurse-a`, who is an ADMIN so older tests keep full access); `test|unlinked` is never inserted. Jobs and rate limiting are off in the test configuration; the tests call `runOnce()` directly with a `MutableClock`.

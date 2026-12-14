@@ -20,7 +20,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** Every timeline kind written by the services carries a French twin; old rows read back as null. */
 class ActivityFrenchTextsTests extends IntegrationTest {
 
-    private void ok(int expected, org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder b) throws Exception {
+    private <B extends org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder<B>> void ok(int expected, B b) throws Exception {
         var r = call(b);
         assertEquals(expected, r.getResponse().getStatus(), r.getResponse().getContentAsString());
         clock.plus(Duration.ofMinutes(1));

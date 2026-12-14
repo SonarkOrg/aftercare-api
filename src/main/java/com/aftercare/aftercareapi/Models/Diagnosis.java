@@ -17,7 +17,8 @@ public class Diagnosis extends ClinicalItem {
 
     @Column(nullable = false, length = 300)
     private String description;
-    @Column(length = 16)
+    // Explicit: Boot 4's naming strategy would map this to icd10_code; the deployed column is icd10code (V1).
+    @Column(name = "icd10code", length = 16)
     private String icd10Code;
     private LocalDate diagnosedOn;
 }

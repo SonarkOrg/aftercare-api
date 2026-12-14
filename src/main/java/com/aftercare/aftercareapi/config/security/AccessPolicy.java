@@ -3,8 +3,9 @@ package com.aftercare.aftercareapi.config.security;
 import com.aftercare.aftercareapi.Enums.Permission;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
+import org.springframework.web.util.pattern.PathPatternParser;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -27,6 +28,20 @@ public final class AccessPolicy {
     }
 
     public static final List<Rule> RULES;
+    /**
+     * One parser for the whole table. Like Spring MVC (6+), a trailing slash is NOT optional, so the policy never
+     * authorises a path the controller would not map. Unlike the Ant matcher this replaces (deprecated for removal
+     * in Spring Security 7), path-pattern matching does not collapse empty segments, so {@code /api/patients//medical}
+     * can no longer fall onto the weaker {@code /api/patients/*} rule.
+     */
+    private static final PathPatternRequestMatcher.Builder PATHS = PathPatternRequestMatcher
+            .withPathPatternParser(strictParser());
+
+    private static PathPatternParser strictParser() {
+        // Spring Framework 7 removed the "optional trailing separator" switch: a trailing slash never matches, as in MVC.
+        return new PathPatternParser();
+    }
+
     private static final List<RequestMatcher> MATCHERS;
 
     static {
@@ -162,7 +177,7 @@ public final class AccessPolicy {
     }
 
     public static RequestMatcher matcher(Rule rule) {
-        return AntPathRequestMatcher.antMatcher(rule.method(), rule.pattern());
+        return PATHS.matcher(rule.method(), rule.pattern());
     }
 
     /** The first rule matching the request, in table order. */

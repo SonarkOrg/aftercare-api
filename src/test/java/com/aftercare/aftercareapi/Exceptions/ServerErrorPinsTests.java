@@ -2,7 +2,6 @@ package com.aftercare.aftercareapi.Exceptions;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.web.ErrorProperties;
-import org.springframework.boot.autoconfigure.web.ServerProperties;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.ConfigurationPropertySources;
 import org.springframework.boot.env.YamlPropertySourceLoader;
@@ -27,9 +26,9 @@ class ServerErrorPinsTests {
         StandardEnvironment env = new StandardEnvironment();
         new YamlPropertySourceLoader().load("main-application-yml", new FileSystemResource(yml))
                 .forEach(s -> env.getPropertySources().addLast(s));
-        ServerProperties server = new Binder(ConfigurationPropertySources.get(env))
-                .bind("server", ServerProperties.class).orElseThrow(() -> new AssertionError("server not bound"));
-        ErrorProperties error = server.getError();
+        // Boot 4 moved the server.error.* block out of ServerProperties; ErrorProperties is bound on its own prefix.
+        ErrorProperties error = new Binder(ConfigurationPropertySources.get(env))
+                .bind("server.error", ErrorProperties.class).orElseThrow(() -> new AssertionError("server.error not bound"));
         assertEquals(ErrorProperties.IncludeAttribute.NEVER, error.getIncludeMessage());
         assertEquals(ErrorProperties.IncludeAttribute.NEVER, error.getIncludeStacktrace());
         assertEquals(ErrorProperties.IncludeAttribute.NEVER, error.getIncludeBindingErrors());

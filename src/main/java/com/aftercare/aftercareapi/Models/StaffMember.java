@@ -32,7 +32,8 @@ public class StaffMember {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private AccessRole accessRole;
-    @Column(length = 255)
+    // Explicit: Boot 4's naming strategy would map this to auth0_subject; the deployed column is auth0subject (V1).
+    @Column(name = "auth0subject", length = 255)
     private String auth0Subject;
     @Enumerated(EnumType.STRING)
     @Column(length = 2)

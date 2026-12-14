@@ -3,7 +3,7 @@ package com.aftercare.aftercareapi.controller;
 import com.aftercare.aftercareapi.Services.ActivityService;
 import com.aftercare.aftercareapi.support.IntegrationTest;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
@@ -15,7 +15,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** PRIV-A-02: the follow-up, its link issue and their audit rows commit together or not at all. */
 class AuditAtomicTests extends IntegrationTest {
 
-    @MockBean
+    @MockitoBean
     ActivityService activity;
 
     @Test
