@@ -41,13 +41,15 @@ public final class RolePermissions {
 
     /**
      * What one person can do: the role's set plus the per-person additive grants (PRIV-A-23: the privacy officer flag adds
-     * {@code AUDIT_READ}; PRIV-A-07 will add {@code RESTRICTION_MANAGE} here). In declaration order. Used by
+     * {@code AUDIT_READ}, PRIV-A-07 adds {@code RESTRICTION_MANAGE} the same way). In declaration order. Used by
      * {@code StaffContextFilter} and {@code MeController}, the only two places that compute permissions.
      */
     public static List<Permission> effective(AccessRole role, boolean privacyOfficer) {
         EnumSet<Permission> set = EnumSet.copyOf(MAP.get(role));
         if (privacyOfficer) {
             set.add(AUDIT_READ);
+            // PRIV-A-07: the person in charge of the protection of information is the natural r.2 art. 4 designated person
+            set.add(RESTRICTION_MANAGE);
         }
         return set.stream().toList();
     }

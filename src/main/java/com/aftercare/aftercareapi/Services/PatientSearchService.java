@@ -75,8 +75,11 @@ public class PatientSearchService {
     private final PhiCrypto crypto;
     private final Clock clock;
 
+    private final RestrictionService restrictions;
+
     public PatientSearchService(PatientRepository patients, AppointmentRepository appointments,
-                                PatientDuplicateFlagRepository flags, PhiCrypto crypto, Clock clock) {
+                                PatientDuplicateFlagRepository flags, PhiCrypto crypto, Clock clock, RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.patients = patients;
         this.appointments = appointments;
         this.flags = flags;
@@ -134,8 +137,8 @@ public class PatientSearchService {
     }
 
     private Result byHealthNumber(Query q, LocalDate today) {
-        List<Patient> found = patients.findByHealthNumberHashOrderByIdAsc(crypto.blindIndex(q.nam()),
-                PageRequest.of(0, MAX_MATCHES));
+        List<Patient> found = shown(patients.findByHealthNumberHashOrderByIdAsc(crypto.blindIndex(q.nam()),
+                PageRequest.of(0, MAX_MATCHES)));
         List<String> warnings = new ArrayList<>();
         List<PatientMatchDTO> candidates = List.of();
         List<PatientMatchDTO> matches;
@@ -171,6 +174,7 @@ public class PatientSearchService {
             raw = raw.stream().filter(p -> q.tokens().stream()
                     .allMatch(t -> NameKeys.matches(t, p.getFirstNameKey(), p.getLastNameKey(), p.getNameTokens()))).toList();
         }
+        raw = shown(raw);
         Map<Long, List<Appointment>> open = openByPatient(raw, today);
         List<PatientMatchDTO> matches = build(limited(raw, open, MAX_MATCHES), p -> q.tokens().isEmpty() ? "DOB" : "NAME", today, open);
         return result(Mode.NAME, matches, List.of(), List.of(), q.by());
@@ -178,7 +182,7 @@ public class PatientSearchService {
 
     private Result byPhone(Query q, LocalDate today) {
         String reversed = new StringBuilder(q.phoneDigits()).reverse().toString();
-        List<Patient> raw = patients.searchByPhoneRev(reversed, PageRequest.of(0, PHONE_PAGE));
+        List<Patient> raw = shown(patients.searchByPhoneRev(reversed, PageRequest.of(0, PHONE_PAGE)));
         Map<Long, List<Appointment>> open = openByPatient(raw, today);
         return result(Mode.PHONE, build(limited(raw, open, MAX_MATCHES), p -> "PHONE", today, open), List.of(), List.of(), q.by());
     }
@@ -203,6 +207,11 @@ public class PatientSearchService {
         return build(found, matchedBy, today, openByPatient(found, today));
     }
 
+    /** The patients of {@code list} that an art. 7 restriction does not hide from this caller (DEMOGRAPHICS). */
+    private List<Patient> shown(List<Patient> list) {
+        return restrictions.visible(list, Patient::getId, com.aftercare.aftercareapi.Enums.RestrictedSection.DEMOGRAPHICS);
+    }
+
     /** One query for today's open appointments of all given patients, grouped by patient, by time. */
     private Map<Long, List<Appointment>> openByPatient(List<Patient> found, LocalDate today) {
         Map<Long, List<Appointment>> out = new HashMap<>();
@@ -222,6 +231,7 @@ public class PatientSearchService {
     /** One query for the open duplicate flags, then the records. */
     private List<PatientMatchDTO> build(List<Patient> found, Function<Patient, String> matchedBy, LocalDate today,
                                         Map<Long, List<Appointment>> open) {
+        found = shown(found); // PRIV-A-07: also the duplicate-guard candidates, so a 409 body never names a hidden file
         if (found.isEmpty()) {
             return List.of();
         }

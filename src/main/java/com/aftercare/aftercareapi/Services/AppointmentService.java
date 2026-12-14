@@ -82,11 +82,14 @@ public class AppointmentService {
     private final AuditService audit;
     private final Clock clock;
 
+    private final RestrictionService restrictions;
+
     public AppointmentService(AppointmentRepository appointmentRepository, AppointmentIntakeRepository intakeRepository,
                               PatientRepository patientRepository, QuestionnaireRegistry registry,
                               AccessLinkService accessLinkService, ActivityService activity, ActorResolver actors,
                               ResponseValidator validator, RuleEvaluator evaluator, ObjectMapper mapper,
-                              NotificationTriggers triggers, AuditService audit, Clock clock) {
+                              NotificationTriggers triggers, AuditService audit, Clock clock, RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.triggers = triggers;
         this.audit = audit;
         this.appointmentRepository = appointmentRepository;
@@ -620,7 +623,9 @@ public class AppointmentService {
     private List<Appointment> inRange(LocalDate from, LocalDate to) {
         Instant start = from.atStartOfDay(clock.getZone()).toInstant();
         Instant end = to.plusDays(1).atStartOfDay(clock.getZone()).toInstant();
-        return appointmentRepository.findByScheduledAtGreaterThanEqualAndScheduledAtLessThan(start, end);
+        // PRIV-A-07: an appointment of a patient hidden from this caller is neither listed nor counted
+        return restrictions.visible(appointmentRepository.findByScheduledAtGreaterThanEqualAndScheduledAtLessThan(start, end),
+                a -> a.getPatient().getId(), com.aftercare.aftercareapi.Enums.RestrictedSection.APPOINTMENTS);
     }
 
     private Map<Long, AppointmentIntake> intakesByAppointment(List<Appointment> list) {

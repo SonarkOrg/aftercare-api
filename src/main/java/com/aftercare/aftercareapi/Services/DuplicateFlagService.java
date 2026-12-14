@@ -42,7 +42,11 @@ public class DuplicateFlagService {
     private final AuditService audit;
     private final Clock clock;
 
-    public DuplicateFlagService(PatientDuplicateFlagRepository flags, PatientRepository patients, AuditService audit, Clock clock) {
+    private final RestrictionService restrictions;
+
+    public DuplicateFlagService(PatientDuplicateFlagRepository flags, PatientRepository patients, AuditService audit, Clock clock,
+                                RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.flags = flags;
         this.patients = patients;
         this.audit = audit;
@@ -70,6 +74,14 @@ public class DuplicateFlagService {
                 .status(Status.OPEN).flaggedAt(Instant.now(clock)).flaggedBySub(actor.sub()).flaggedByName(actor.name()).build());
         auditBoth(actor, AuditAction.DUPLICATE_FLAGGED, low, high, "other=flagged");
         return new Flagged(created(saved), true);
+    }
+
+    /** The other file of a flag that involves {@code patientId} (empty when no such flag), for the restriction guard. */
+    @Transactional(readOnly = true)
+    public java.util.Optional<Long> otherPatientOf(Long patientId, Long flagId) {
+        return flags.findById(flagId)
+                .filter(x -> patientId.equals(x.getPatientId()) || patientId.equals(x.getOtherPatientId()))
+                .map(x -> patientId.equals(x.getPatientId()) ? x.getOtherPatientId() : x.getPatientId());
     }
 
     @Transactional
@@ -115,8 +127,10 @@ public class DuplicateFlagService {
         }
         Set<Long> open = Set.copyOf(flags.findPatientIdsWithOpenFlag(ids));
         LocalDate today = LocalDate.now(clock);
+        Set<Long> hidden = restrictions.hiddenPatientIds(ids, com.aftercare.aftercareapi.Enums.RestrictedSection.DEMOGRAPHICS);
         return rows.stream()
                 .filter(f -> byId.containsKey(f.getPatientId()) && byId.containsKey(f.getOtherPatientId()))
+                .filter(f -> !hidden.contains(f.getPatientId()) && !hidden.contains(f.getOtherPatientId()))
                 .map(f -> new DuplicateFlagDTO(f.getId(),
                         DeskPatients.toDto(byId.get(f.getPatientId()), today, open.contains(f.getPatientId())),
                         DeskPatients.toDto(byId.get(f.getOtherPatientId()), today, open.contains(f.getOtherPatientId())),

@@ -50,10 +50,13 @@ public class CheckInService {
     private final ObjectMapper mapper;
     private final Clock clock;
 
+    private final RestrictionService restrictions;
+
     public CheckInService(CheckInRepository checkInRepository, PatientRepository patientRepository,
                           QuestionnaireRegistry registry, ResponseValidator validator, RuleEvaluator evaluator,
                           AlertService alertService, AlertRepository alertRepository, ActivityService activity,
-                          ObjectMapper mapper, Clock clock) {
+                          ObjectMapper mapper, Clock clock, RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.alertRepository = alertRepository;
         this.checkInRepository = checkInRepository;
         this.patientRepository = patientRepository;
@@ -160,9 +163,9 @@ public class CheckInService {
         if (ChronoUnit.DAYS.between(f, t) + 1 > 31) {
             throw ApiException.validation("to", "range must not exceed 31 days");
         }
-        return checkInRepository.findByCheckInDateBetweenOrderByCheckInDateAscIdAsc(f, t).stream()
+        return restrictions.visible(checkInRepository.findByCheckInDateBetweenOrderByCheckInDateAscIdAsc(f, t).stream()
                 .map(c -> CheckInDTO.from(c, parse(c.getResponseJson())))
-                .toList();
+                .toList(), CheckInDTO::patientId, com.aftercare.aftercareapi.Enums.RestrictedSection.FOLLOW_UPS_CHECKINS_ALERTS);
     }
 
     private JsonNode parse(String json) {

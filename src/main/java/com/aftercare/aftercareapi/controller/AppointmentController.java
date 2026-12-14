@@ -42,8 +42,11 @@ public class AppointmentController {
     private final ActorResolver actors;
     private final AuditService audit;
 
+    private final com.aftercare.aftercareapi.Services.RestrictionGuard guard;
+
     public AppointmentController(AppointmentService appointmentService, NotificationService notifications,
-                                 ActorResolver actors, AuditService audit) {
+                                 ActorResolver actors, AuditService audit, com.aftercare.aftercareapi.Services.RestrictionGuard guard) {
+        this.guard = guard;
         this.audit = audit;
         this.appointmentService = appointmentService;
         this.notifications = notifications;
@@ -53,6 +56,8 @@ public class AppointmentController {
     @PostMapping("/api/appointments")
     public ResponseEntity<AppointmentWithCodeDTO> create(@Valid @RequestBody CreateAppointmentRequest request,
                                                          @AuthenticationPrincipal Jwt jwt) {
+        // PRIV-A-07: the patient id is in the body, so the interceptor cannot see it
+        guard.require(request.patientId(), com.aftercare.aftercareapi.Enums.RestrictedSection.APPOINTMENTS);
         return ResponseEntity.status(HttpStatus.CREATED).body(appointmentService.create(request, jwt.getSubject()));
     }
 

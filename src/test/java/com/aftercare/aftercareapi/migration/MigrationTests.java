@@ -24,14 +24,53 @@ class MigrationTests extends IntegrationTest {
     Flyway flyway;
 
     @Test
-    void v1ToV13AreAppliedSuccessfully() {
+    void v1ToV14AreAppliedSuccessfully() {
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
         for (MigrationInfo m : applied) {
             assertTrue(m.getState().isApplied() && !m.getState().isFailed(), m.getVersion() + " " + m.getState());
         }
         assertEquals(0, flyway.info().pending().length);
         assertEquals("baseline", applied.get(0).getDescription());
+    }
+
+    @Test
+    void v14AccessRestrictionsHold() {
+        Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        String sql = "insert into patient_access_restrictions (patient_id, target_kind, target_staff_id, target_role, sections, notice_received_on, "
+                + "consequences_explained, recorded_at, recorded_by_sub) values (999002, ?, ?, ?, 'ALL', date '2026-10-01', true, ?, 'zzz-v14-actor')";
+        jdbc.update(sql, "STAFF", 1L, null, now);
+        for (String role : List.of("PHYSICIAN", "NURSE", "RECEPTION")) {
+            jdbc.update(sql, "ROLE", null, role, now);
+        }
+        // the shape CHECK: ADMIN is not a role target, a STAFF row needs a staff id and no role, a ROLE row the opposite
+        var admin = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "ROLE", null, "ADMIN", now));
+        assertTrue(admin.getMessage().toLowerCase().contains("par_target_shape_check"), admin.getMessage());
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "STAFF", null, null, now));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "STAFF", 1L, "NURSE", now));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "ROLE", 1L, "NURSE", now));
+        var kind = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, "BOGUS", 1L, null, now));
+        assertTrue(kind.getMessage().toLowerCase().contains("par_target_kind_check"), kind.getMessage());
+        jdbc.update("delete from patient_access_restrictions where recorded_by_sub = 'zzz-v14-actor'");
+
+        String o = "insert into patient_restriction_overrides (patient_id, staff_id, restriction_id, reason, started_at, expires_at) values (999002, 1, 1, ?, ?, ?)";
+        jdbc.update(o, "LIFE_OR_INTEGRITY_AT_RISK", now, now);
+        var reason = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(o, "BORED", now, now));
+        assertTrue(reason.getMessage().toLowerCase().contains("pro_reason_check"), reason.getMessage());
+        jdbc.update("delete from patient_restriction_overrides where patient_id = 999002");
+
+        // every AuditAction and AuditResource is still accepted, and the new signal kind too
+        for (com.aftercare.aftercareapi.Enums.AuditAction action : com.aftercare.aftercareapi.Enums.AuditAction.values()) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v14-check', ?, 'ENDPOINT')", now, action.name());
+        }
+        for (com.aftercare.aftercareapi.Enums.AuditResource resource : com.aftercare.aftercareapi.Enums.AuditResource.values()) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v14-check', 'PATIENT_DATA_VIEWED', ?)", now, resource.name());
+        }
+        jdbc.update("delete from audit_events where actor_sub = 'zzz-v14-check'");
+        for (com.aftercare.aftercareapi.Enums.SecuritySignalKind k : com.aftercare.aftercareapi.Enums.SecuritySignalKind.values()) {
+            jdbc.update("insert into security_signals (signal_day, kind, actor_sub, observed, created_at) values (date '2020-01-03', ?, 'zzz-v14-actor', 1, ?)", k.name(), now);
+        }
+        jdbc.update("delete from security_signals where actor_sub = 'zzz-v14-actor'");
     }
 
     @Test

@@ -15,14 +15,14 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
-/** PRIV-A-23: the per-person privacy officer flag adds AUDIT_READ and nothing else. Fake staff only. */
+/** PRIV-A-23: the per-person privacy officer flag adds AUDIT_READ and RESTRICTION_MANAGE (PRIV-A-07) and nothing else. Fake staff only. */
 class PrivacyOfficerTests extends IntegrationTest {
 
     private static final List<String> CLINICAL_PLUS_AUDIT = List.of("PATIENT_READ", "PATIENT_WRITE", "CLINICAL_READ", "CLINICAL_WRITE",
             "HEALTH_NUMBER_REVEAL", "HEALTH_CARD_CAPTURE", "APPOINTMENT_READ", "APPOINTMENT_WRITE", "FORMS_READ", "REPORTS_READ",
-            "AUDIT_READ", "STAFF_READ", "SETTINGS_READ");
+            "AUDIT_READ", "RESTRICTION_MANAGE", "STAFF_READ", "SETTINGS_READ");
     private static final List<String> RECEPTION_PLUS_AUDIT = List.of("PATIENT_READ", "PATIENT_WRITE", "HEALTH_CARD_CAPTURE",
-            "APPOINTMENT_READ", "APPOINTMENT_WRITE", "FORMS_READ", "AUDIT_READ", "STAFF_READ", "SETTINGS_READ");
+            "APPOINTMENT_READ", "APPOINTMENT_WRITE", "FORMS_READ", "AUDIT_READ", "RESTRICTION_MANAGE", "STAFF_READ", "SETTINGS_READ");
 
     /** A fresh active staff member of this access role with its own login; returns {id, sub}. */
     private Object[] member(String accessRole) throws Exception {

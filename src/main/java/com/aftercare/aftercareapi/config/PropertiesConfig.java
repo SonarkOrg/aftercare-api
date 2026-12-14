@@ -6,6 +6,6 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 @EnableConfigurationProperties({NotificationProperties.class, RetentionProperties.class, RateLimitProperties.class,
         JobProperties.class, DeskProperties.class, StaffLimitProperties.class,
-        SecuritySignalProperties.class})
+        SecuritySignalProperties.class, RestrictionProperties.class})
 public class PropertiesConfig {
 }

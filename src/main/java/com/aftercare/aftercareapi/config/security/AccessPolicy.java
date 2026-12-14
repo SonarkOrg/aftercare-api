@@ -86,6 +86,10 @@ public final class AccessPolicy {
         r.add(new Rule(POST, "/api/patients/*/duplicate-flags", PATIENT_WRITE));
         r.add(new Rule(POST, "/api/patients/*/duplicate-flags/*/clear", PATIENT_WRITE));
         r.add(new Rule(GET, "/api/patients/*/notifications", PATIENT_READ));
+        r.add(new Rule(GET, "/api/patients/*/restrictions", RESTRICTION_MANAGE));
+        r.add(new Rule(POST, "/api/patients/*/restrictions", RESTRICTION_MANAGE));
+        r.add(new Rule(POST, "/api/patients/*/restrictions/*/revoke", RESTRICTION_MANAGE));
+        r.add(new Rule(POST, "/api/patients/*/restriction-override", CLINICAL_READ));
         r.add(new Rule(POST, "/api/patients/*/access-links/revoke", PATIENT_WRITE));
         r.add(new Rule(GET, "/api/patients/*/communications", CLINICAL_READ));
         r.add(new Rule(POST, "/api/patients/*/communications", CLINICAL_WRITE));

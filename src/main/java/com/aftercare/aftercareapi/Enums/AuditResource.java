@@ -8,5 +8,7 @@ public enum AuditResource {
     // PRIV-A-02 / A-06 / A-40
     FOLLOW_UP, CHECK_IN, ALERT, ACCESS_LINK, REPORT, SETTINGS,
     // PRIV-A-25
-    COMMUNICATION
+    COMMUNICATION,
+    // PRIV-A-07
+    RESTRICTION
 }

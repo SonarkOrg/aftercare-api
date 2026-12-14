@@ -11,5 +11,7 @@ public interface SecuritySignalRepository extends JpaRepository<SecuritySignal, 
 
     boolean existsBySignalDayAndKindAndActorSub(LocalDate signalDay, SecuritySignalKind kind, String actorSub);
 
+    java.util.Optional<SecuritySignal> findBySignalDayAndKindAndActorSub(LocalDate signalDay, SecuritySignalKind kind, String actorSub);
+
     List<SecuritySignal> findBySignalDayBetweenOrderBySignalDayDescIdDesc(LocalDate from, LocalDate to);
 }

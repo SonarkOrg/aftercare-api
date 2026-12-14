@@ -41,8 +41,11 @@ public class ArrivalController {
     private final ActorResolver actors;
     private final AppointmentService appointmentService;
 
+    private final com.aftercare.aftercareapi.Services.RestrictionGuard guard;
+
     public ArrivalController(ArrivalService arrivals, AuditService audit, ActorResolver actors,
-                             AppointmentService appointmentService) {
+                             AppointmentService appointmentService, com.aftercare.aftercareapi.Services.RestrictionGuard guard) {
+        this.guard = guard;
         this.appointmentService = appointmentService;
         this.arrivals = arrivals;
         this.audit = audit;
@@ -71,6 +74,7 @@ public class ArrivalController {
 
     @PostMapping("/api/appointments/walk-in")
     public ResponseEntity<ArrivalRowDTO> walkIn(@Valid @RequestBody WalkInRequest request, @AuthenticationPrincipal Jwt jwt) {
+        guard.require(request.patientId(), com.aftercare.aftercareapi.Enums.RestrictedSection.APPOINTMENTS); // PRIV-A-07: id in the body
         Long id = appointmentService.createWalkIn(request, actors.from(jwt));
         return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore()).body(arrivals.rowFor(id));
     }

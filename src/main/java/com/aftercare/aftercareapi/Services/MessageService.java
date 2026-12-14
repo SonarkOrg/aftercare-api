@@ -49,9 +49,12 @@ public class MessageService {
     private final AuditService audit;
     private final Clock clock;
 
+    private final RestrictionService restrictions;
+
     public MessageService(PatientMessageRepository messages, PatientRepository patients, PatientAccessLinkRepository links,
                           FollowUpRepository followUps, AppointmentRepository appointments,
-                          ActivityService activity, AuditService audit, Clock clock) {
+                          ActivityService activity, AuditService audit, Clock clock, RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.followUps = followUps;
         this.appointments = appointments;
         this.messages = messages;
@@ -127,7 +130,8 @@ public class MessageService {
 
     @Transactional(readOnly = true)
     public List<ConversationDTO> inbox() {
-        List<PatientMessage> latest = messages.findLatestPerPatient(PageRequest.of(0, 200));
+        List<PatientMessage> latest = restrictions.visible(messages.findLatestPerPatient(PageRequest.of(0, 200)),
+                m -> m.getPatient().getId(), com.aftercare.aftercareapi.Enums.RestrictedSection.MESSAGES);
         if (latest.isEmpty()) {
             return List.of();
         }
@@ -151,7 +155,17 @@ public class MessageService {
     public UnreadCountDTO unreadCount() {
         List<Object[]> rows = messages.unreadForStaffTotals();
         Object[] r = rows.get(0);
-        return new UnreadCountDTO(((Number) r[0]).longValue(), ((Number) r[1]).longValue());
+        long unread = ((Number) r[0]).longValue();
+        long conversations = ((Number) r[1]).longValue();
+        // PRIV-A-07: what the caller cannot open is not counted either
+        java.util.Set<Long> hidden = restrictions.hiddenPatientIds(com.aftercare.aftercareapi.Enums.RestrictedSection.MESSAGES);
+        if (!hidden.isEmpty()) {
+            for (Object[] row : messages.unreadForStaffByPatient(hidden)) {
+                unread -= ((Number) row[1]).longValue();
+                conversations--;
+            }
+        }
+        return new UnreadCountDTO(unread, conversations);
     }
 
     // ---- shared with the patient side

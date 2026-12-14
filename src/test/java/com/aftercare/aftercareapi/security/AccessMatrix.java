@@ -73,6 +73,10 @@ final class AccessMatrix {
         add(HttpMethod.POST, "/api/patients/*/duplicate-flags", ALL);
         add(HttpMethod.POST, "/api/patients/*/duplicate-flags/*/clear", ALL);
         add(HttpMethod.GET, "/api/patients/*/notifications", ALL);
+        add(HttpMethod.GET, "/api/patients/*/restrictions", ADMIN_ONLY);
+        add(HttpMethod.POST, "/api/patients/*/restrictions", ADMIN_ONLY);
+        add(HttpMethod.POST, "/api/patients/*/restrictions/*/revoke", ADMIN_ONLY);
+        add(HttpMethod.POST, "/api/patients/*/restriction-override", CLINICAL);
         add(HttpMethod.POST, "/api/patients/*/access-links/revoke", ALL);
         add(HttpMethod.GET, "/api/patients/*/communications", CLINICAL);
         add(HttpMethod.POST, "/api/patients/*/communications", CLINICAL);

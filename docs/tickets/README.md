@@ -29,7 +29,7 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-04 | [Idle logout, MFA, short tokens](PRIV-A-04-staff-session-idle-logout-and-mfa.md) | Critical | Prod | L | B2/B3 | todo |
 | A-05 | [Staff rate limits and volume signals](PRIV-A-05-staff-rate-limits-and-volume-signals.md) | High | Prod | M | B2 | done (api 977198f, web 6b9aabf) |
 | A-06 | [Link revocation and log redaction](PRIV-A-06-link-revocation-and-log-redaction.md) | High | Prod | M | B1 | done (api 38f88c6, web fcb5037) |
-| A-07 | [Art. 7 access restrictions](PRIV-A-07-art-7-access-restrictions.md) | Critical | Prod | L | B2 | todo |
+| A-07 | [Art. 7 access restrictions](PRIV-A-07-art-7-access-restrictions.md) | Critical | Prod | L | B2 | done (api: this commit, web b5fc18e) |
 | A-08 | [Deployment baseline](PRIV-A-08-deployment-baseline.md) | Critical | Prod | L | B1 code / B3 | todo |
 | A-09 | [PHI key management](PRIV-A-09-phi-key-management.md) | High | Prod | L | B2 | todo |
 | A-10 | [Retention completeness, destroy a file](PRIV-A-10-retention-completeness.md) | Critical | Prod | L | B2 | todo |
@@ -63,7 +63,7 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-44 | [Scope links, audit code display](PRIV-A-44-scope-patient-links-and-audit-code-display.md) | Critical | Prod | L | B2 (part 0 in 1B) | done (api 977198f, web 6b9aabf) |
 | A-45 | [Consent re-grant after contact change](PRIV-A-45-consent-regrant-after-contact-change.md) | Critical | Prod | L | B2 (desk part B1) | done (api 977198f, web 6b9aabf) |
 | A-46 | [SMTP TLS required](PRIV-A-46-smtp-tls-required.md) | High | Prod | S | B1 | done (api 47fe83c, web a032fc2) |
-| A-47 | [Supported Spring Boot, dependency scan](PRIV-A-47-supported-spring-boot-and-dependency-scanning.md) | High | Prod | L | B2 | partly implemented (wave 3b): waiver owners unnamed, expire 2026-12-31; acceptance 4 and 6 open |
+| A-47 | [Supported Spring Boot, dependency scan](PRIV-A-47-supported-spring-boot-and-dependency-scanning.md) | High | Prod | L | B2 | partly implemented (api b9248f8, web a125e32): waiver owners unnamed, expire 2026-12-31; CI run (acceptance 6) open |
 | A-47b | [Supported Angular line, drop npm audit waivers](PRIV-A-47b-angular-supported-line.md) | High | Prod | L | B2 | todo (waivers expire 2026-12-31) |
 | A-47c | [Jackson 3 migration, drop the jackson2 and H2 stop-gaps](PRIV-A-47c-jackson3-and-h2-stopgaps.md) | Medium | Prod | M | B3 | todo |
 | A-48 | [Catch-all exception handler](PRIV-A-48-catch-all-exception-handler.md) | Medium | Prod | S/M | B1 | done (api 47fe83c, web a032fc2) |

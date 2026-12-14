@@ -67,6 +67,8 @@ public class PatientService {
     private final ClinicSettingsRepository clinicSettings;
     private final Clock clock;
     private final com.aftercare.aftercareapi.Services.notifications.NotificationService notifications;
+    /** PRIV-A-07: the patients an art. 7 restriction hides from the caller's lists. */
+    private final RestrictionService restrictions;
 
     public PatientService(PatientRepository patientRepository, FollowUpRepository followUpRepository,
                           AppointmentRepository appointmentRepository, AlertRepository alertRepository,
@@ -79,7 +81,9 @@ public class PatientService {
                           PatientDuplicateFlagRepository duplicateFlags, DuplicateGuard duplicateGuard,
                           AuditService audit, Clock clock, DeskLocks duplicateLocks, ClinicSettingsRepository clinicSettings,
                           @org.springframework.context.annotation.Lazy com.aftercare.aftercareapi.Services.notifications.NotificationService notifications,
-                          com.aftercare.aftercareapi.Repositories.CommunicationRegisterRepository communicationRegister) {
+                          com.aftercare.aftercareapi.Repositories.CommunicationRegisterRepository communicationRegister,
+                          RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.communicationRegister = communicationRegister;
         this.notifications = notifications;
         this.clinicSettings = clinicSettings;
@@ -114,7 +118,7 @@ public class PatientService {
     public PageResponse<PatientRowDTO> listRows(List<String> tokens, int page, int size) {
         org.springframework.data.domain.PageRequest pr = org.springframework.data.domain.PageRequest.of(page, size, ROW_ORDER);
         org.springframework.data.domain.Page<Patient> found = patientRepository.findAll(nameMatches(tokens), pr);
-        return new PageResponse<>(rows(found.getContent()), page, size, found.hasNext());
+        return new PageResponse<>(rows(shown(found.getContent())), page, size, found.hasNext());
     }
 
     /** The patients with an ACTIVE follow-up, same order and paging as the directory (CLINICAL_READ is checked by the caller). */
@@ -122,7 +126,12 @@ public class PatientService {
     public PageResponse<PatientRowDTO> listRowsWithActiveFollowUp(int page, int size) {
         org.springframework.data.domain.Slice<Patient> found = patientRepository.findWithActiveFollowUp(
                 org.springframework.data.domain.PageRequest.of(page, size, ROW_ORDER_P));
-        return new PageResponse<>(rows(found.getContent()), page, size, found.hasNext());
+        return new PageResponse<>(rows(shown(found.getContent())), page, size, found.hasNext());
+    }
+
+    /** A page without the patients hidden from this caller by an art. 7 restriction (a page may come back shorter). */
+    private List<Patient> shown(List<Patient> page) {
+        return restrictions.visible(page, Patient::getId, com.aftercare.aftercareapi.Enums.RestrictedSection.DEMOGRAPHICS);
     }
 
     private static final org.springframework.data.domain.Sort ROW_ORDER_P =
@@ -132,7 +141,7 @@ public class PatientService {
     @Transactional(readOnly = true)
     public PageResponse<PatientRowDTO> listRowsByIds(List<Long> ids) {
         List<Patient> found = patientRepository.findAllById(ids).stream().sorted(Comparator.comparing(Patient::getId)).toList();
-        return new PageResponse<>(rows(found), 0, ids.size(), false);
+        return new PageResponse<>(rows(shown(found)), 0, ids.size(), false);
     }
 
     /** Every token is a prefix of the first key, of the last key or of a part of the tokens column (keys are A-Z and digits only, no LIKE escaping). */
@@ -375,6 +384,7 @@ public class PatientService {
         duplicateFlags.deleteByPatient(id);
         // PRIV-A-25: the art. 265 register rows are part of the file (no FK, so purge explicitly until A-10 replaces this flow)
         communicationRegister.purgeByPatientId(id);
+        restrictions.purgeForPatient(id); // PRIV-A-07: restrictions and overrides are part of the file (no FK)
         patientRepository.deleteById(id);
         patientRepository.flush();
         activityRepository.deleteByPatientId(id);

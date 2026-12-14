@@ -33,5 +33,7 @@ public enum AuditAction {
     // PRIV-A-05 staff rate limits and security signals
     STAFF_LIMIT_REACHED, SECURITY_SIGNAL_ACKNOWLEDGED,
     // PRIV-A-25 art. 265 communications register
-    COMMUNICATION_RECORDED
+    COMMUNICATION_RECORDED,
+    // PRIV-A-07 art. 7 access restrictions and the art. 7 al. 2 override
+    RESTRICTION_RECORDED, RESTRICTION_REVOKED, RESTRICTION_OVERRIDDEN
 }

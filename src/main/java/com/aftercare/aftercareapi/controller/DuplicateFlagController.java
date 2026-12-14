@@ -31,7 +31,11 @@ public class DuplicateFlagController {
     private final AuditService audit;
     private final ActorResolver actors;
 
-    public DuplicateFlagController(DuplicateFlagService service, AuditService audit, ActorResolver actors) {
+    private final com.aftercare.aftercareapi.Services.RestrictionGuard guard;
+
+    public DuplicateFlagController(DuplicateFlagService service, AuditService audit, ActorResolver actors,
+                                   com.aftercare.aftercareapi.Services.RestrictionGuard guard) {
+        this.guard = guard;
         this.service = service;
         this.audit = audit;
         this.actors = actors;
@@ -45,6 +49,8 @@ public class DuplicateFlagController {
         if (body == null || body.otherPatientId() == null) {
             throw ApiException.validation("otherPatientId", "must not be null");
         }
+        // PRIV-A-07: the other file of the pair is named in the body, so the interceptor cannot see it
+        guard.require(body.otherPatientId(), com.aftercare.aftercareapi.Enums.RestrictedSection.DEMOGRAPHICS);
         DuplicateFlagService.Flagged result = service.flag(id, body.otherPatientId(), actors.from(jwt));
         return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
                 .cacheControl(CacheControl.noStore()).body(result.flag());
@@ -88,6 +94,7 @@ public class DuplicateFlagController {
 
     @PostMapping("/api/patients/{id:\\d+}/duplicate-flags/{flagId:\\d+}/clear")
     public ResponseEntity<Void> clear(@PathVariable Long id, @PathVariable Long flagId, @AuthenticationPrincipal Jwt jwt) {
+        service.otherPatientOf(id, flagId).ifPresent(other -> guard.require(other, com.aftercare.aftercareapi.Enums.RestrictedSection.DEMOGRAPHICS));
         service.clear(id, flagId, actors.from(jwt));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).build();
     }

@@ -158,6 +158,9 @@ aftercare:
     # PRIV-A-05 daily summary thresholds (vendor defaults for a small clinic; the privacy officer sets the clinic's own).
     distinct-patients-per-day: 80
     reveals-per-day: 10
+  restrictions:
+    # PRIV-A-07: how long an art. 7 al. 2 emergency override lasts (minutes); the privacy officer may shorten or lengthen it.
+    override-minutes: ${RESTRICTION_OVERRIDE_MINUTES:60}
   questionnaires:
     location: classpath:questionnaires/*.json
   phi:

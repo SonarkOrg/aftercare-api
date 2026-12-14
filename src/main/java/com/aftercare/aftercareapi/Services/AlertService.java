@@ -41,9 +41,12 @@ public class AlertService {
     private final AuditService audit;
     private final Clock clock;
 
+    private final RestrictionService restrictions;
+
     public AlertService(AlertRepository alertRepository, PatientRepository patientRepository,
                         QuestionnaireRegistry registry, ActivityService activity, ActorResolver actors, AuditService audit,
-                        Clock clock) {
+                        Clock clock, RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.audit = audit;
         this.alertRepository = alertRepository;
         this.patientRepository = patientRepository;
@@ -89,7 +92,8 @@ public class AlertService {
     public List<AlertDTO> list(Collection<AlertStatus> statuses) {
         Set<AlertStatus> wanted = statuses == null || statuses.isEmpty()
                 ? EnumSet.of(AlertStatus.OPEN, AlertStatus.ACKNOWLEDGED) : EnumSet.copyOf(statuses);
-        return alertRepository.findByStatusIn(wanted).stream().sorted(ORDER).map(this::toDto).toList();
+        return restrictions.visible(alertRepository.findByStatusIn(wanted).stream().sorted(ORDER).map(this::toDto).toList(),
+                AlertDTO::patientId, com.aftercare.aftercareapi.Enums.RestrictedSection.FOLLOW_UPS_CHECKINS_ALERTS);
     }
 
     @Transactional(readOnly = true)

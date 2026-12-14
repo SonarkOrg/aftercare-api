@@ -66,4 +66,15 @@ public class SecuritySignal {
         this.acknowledgedByName = byName;
         return true;
     }
+
+    /**
+     * PRIV-A-07: another event of the same (day, kind, actor). Counts it and puts the signal back in the unreviewed list, so the
+     * designated person sees that something happened after an earlier acknowledgement.
+     */
+    public void another() {
+        this.observed++;
+        this.acknowledgedAt = null;
+        this.acknowledgedBySub = null;
+        this.acknowledgedByName = null;
+    }
 }

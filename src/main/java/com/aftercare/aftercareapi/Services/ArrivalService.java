@@ -60,9 +60,12 @@ public class ArrivalService {
     private final PatientDuplicateFlagRepository flags;
     private final QuestionnaireDefinitionRepository questionnaires;
 
+    private final RestrictionService restrictions;
+
     public ArrivalService(AppointmentRepository appointments, AppointmentIntakeRepository intakes, ActivityService activity,
                           ActorResolver actors, AuditService audit, Clock clock, PatientDuplicateFlagRepository flags,
-                          QuestionnaireDefinitionRepository questionnaires) {
+                          QuestionnaireDefinitionRepository questionnaires, RestrictionService restrictions) {
+        this.restrictions = restrictions;
         this.flags = flags;
         this.questionnaires = questionnaires;
         this.appointments = appointments;
@@ -80,7 +83,9 @@ public class ArrivalService {
         LocalDate day = date == null ? today : date;
         Instant start = day.atStartOfDay(clock.getZone()).toInstant();
         Instant end = day.plusDays(1).atStartOfDay(clock.getZone()).toInstant();
-        List<Appointment> found = appointments.findByScheduledAtGreaterThanEqualAndScheduledAtLessThan(start, end).stream()
+        // PRIV-A-07: rows of patients hidden from this caller are dropped before anything is counted or related
+        List<Appointment> found = restrictions.visible(appointments.findByScheduledAtGreaterThanEqualAndScheduledAtLessThan(start, end),
+                        a -> a.getPatient().getId(), com.aftercare.aftercareapi.Enums.RestrictedSection.APPOINTMENTS).stream()
                 .sorted(Comparator.comparing(Appointment::getScheduledAt).thenComparing(Appointment::getId))
                 .toList();
         Set<Long> withIntake = new HashSet<>();

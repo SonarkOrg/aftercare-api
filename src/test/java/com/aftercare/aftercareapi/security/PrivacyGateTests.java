@@ -55,7 +55,7 @@ class PrivacyGateTests extends DeskTestData {
             assertFalse(permissions(role).contains("HEALTH_CARD_CAPTURE"), role.name());
         }
         // the rest of each role is untouched (ADMIN keeps every other permission)
-        assertEquals(15, permissions(AccessRole.ADMIN).size());
+        assertEquals(16, permissions(AccessRole.ADMIN).size()); // 15 + RESTRICTION_MANAGE (PRIV-A-07)
         long id = newPatientWith("Zzz-Test Gate", "Gate" + letters(), "1950-01-02", null);
         MvcResult r = send(asRole(AccessRole.RECEPTION), "PUT", "/api/patients/" + id + "/health-card",
                 "{\"healthNumber\":\"" + namFor(LocalDate.of(1950, 1, 2), false) + "\"}");

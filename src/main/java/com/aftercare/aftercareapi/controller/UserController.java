@@ -133,7 +133,7 @@ public class UserController {
         return tokens;
     }
 
-    @GetMapping(value = "api/patients/{patientId}")
+    @GetMapping(value = "api/patients/{patientId:\\d+}")
     public ResponseEntity<PatientDTO> getPatient(@PathVariable Long patientId, @AuthenticationPrincipal Jwt jwt) {
         PatientDTO dto = patientService.getPatientById(patientId);
         // PRIV-A-02: every role, every call (the demographics are a read of the file whatever the role)
@@ -142,7 +142,7 @@ public class UserController {
         return ResponseEntity.ok(dto);
     }
 
-    @DeleteMapping(value = "api/patients/{patientId}")
+    @DeleteMapping(value = "api/patients/{patientId:\\d+}")
     public ResponseEntity<Void> deletePatient(@PathVariable Long patientId, @AuthenticationPrincipal Jwt jwt) {
         patientService.deletePatientById(patientId, actors.from(jwt));
         return ResponseEntity.noContent().build();

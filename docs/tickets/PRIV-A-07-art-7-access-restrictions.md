@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-07 (`docs/compliance/README.md`, `efvp-produit.md` §10, §5.1, §5.4); risks R-05, R-53 (non-compliance) |
 | Severity / gate | Critical / Prod |
-| Status | todo |
+| Status | done (wave 3b, 2026-12-14; commit sha in docs/tickets/README.md) |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged; PRIV-A-02 (every read path is enumerated there and gets the same hook); PRIV-A-23 if the designated person is not an ADMIN. Privacy officer: the art. 7 procedure and the r.2 art. 4 designated person (annex §1, §10) — the mechanism does not wait for them. |
@@ -168,3 +168,21 @@ Overlap with 1B (§11.7): **yes** — `Permission.java`, `AuditAction.java`, `Ac
   build allows it, the drawer warns « La réception ne pourra plus noter l'arrivée ».
 - [PO] Override window length (60 min default) and who reviews overrides (r.2 art. 4 designated person).
 - [PO] Whether the patient is told when an override happened (art. 7 is silent; recommended in the procedure).
+
+## Decisions and reasons (wave 3b build)
+
+| Decision | Why | Rests on | Alternative | Who may override |
+|---|---|---|---|---|
+| `RESTRICTION_MANAGE` = ADMIN + privacy officer (additive grant, like `AUDIT_READ`) | r.2 art. 4 asks for a designated person; the privacy officer is the natural holder | LRSSS r.2 art. 4 | ADMIN only | privacy officer / owner |
+| Override window 60 min, `aftercare.restrictions.override-minutes` | ticket default; a setting so the procedure can change it | ticket §4 | fixed constant | privacy officer |
+| An override bypasses only restrictions recorded at or before it started and still active; a later restriction blocks at once | found by the independent verifier: a new restriction asked for within the hour was silently bypassed | art. 7 (the patient's latest wish wins) | override per (caller, patient) only | privacy officer |
+| An open override also shows the patient again in that caller's lists | an emergency needs the alerts, check-ins and messages feeds | art. 7 al. 2 | reachable by id only | privacy officer |
+| A staff member cannot create or revoke a restriction naming themselves (409 `SELF_RESTRICTION`, audited) | otherwise a restricted administrator lifts the patient's restriction alone | separation of duties | allow with audit only | owner |
+| Override with no active restriction → 409 `NO_RESTRICTION` | no meaningless override signals | — | 200 no-op | lead |
+| Non-decimal ids (`0x1`, `+1`, `%2B1`) answer 404 on every mapped route, for every caller; every entity id path variable is `\d+` | verifier found `GET /api/patients/0x1` bypassed the restriction (Spring parses hex/sign) | fail closed | per-route fixes only | — |
+| `/api/reports/communications` (art. 265 register) and `…/audit` are exempt | the reviewer needs a complete register and log | LRSSS art. 265, art. 7 | filter rows | privacy officer |
+| Health card desk routes and the communications register map to DEMOGRAPHICS; health number and care team to MEDICAL | follows the ticket's grouping | ticket §3 | health card under MEDICAL | privacy officer |
+| Paged lists are filtered after the page is read (a page may be shorter than `size`) | simple, cannot leak | — | filter in the query | lead |
+| `HEALTH_NUMBER_IN_USE` on hidden files keeps answering 409 with no candidates | the caller typed the number; tells nothing new | — | pretend the number is free (would create a duplicate) | privacy officer |
+
+Not done: `/api/reports/summary` counts still include restricted patients (aggregates, no names); the retention job does not purge restriction rows (patient delete does); A-11 export must call `RestrictionService` when it is built; a section-restricted tab shows the panel above and a generic red load error inside the tab (cosmetic follow-up). Verified live 2026-12-14: V1..V14 on real Postgres; nurse/physician 403 and list/arrivals hiding; `0x2`/`+2`/`%2B2` = 404; override (reception 403, missing confirmation 400, valid 200); `SELF_RESTRICTION` 409; panel on a messages-only restriction at 1440 and 390 px.
