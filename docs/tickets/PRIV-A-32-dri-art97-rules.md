@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-32 (`docs/compliance/README.md` vendor actions, `efvp-produit.md` §5.1 "Règles particulières", §10) |
 | Severity / gate | Medium / Prod |
-| Status | todo |
+| Status | done (research, 2026-12-14; lead re-opened the certification rule PDF and confirmed the LPCRS scope clause). Owner: send docs/compliance/correspondance/dri-question.md and file the reply. |
 | Type | vendor (non-code: research) |
 | Size | S/M (research; owner sends a query if the sources stay unclear) |
 | Depends on | none; feeds PRIV-A-14 (art. 77 2° b refers to the art. 97 rules) and the clinic's r.2 art. 17 evaluation |

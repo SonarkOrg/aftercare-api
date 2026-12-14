@@ -55,7 +55,7 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-29 | [Independent pentest](PRIV-A-29-independent-pentest.md) | High | Prod, 2 | M | B3 vendor | todo |
 | A-30 | [Vendor privacy governance](PRIV-A-30-vendor-privacy-governance.md) | High | Prod | S/M | B3 vendor | todo |
 | A-31 | [Certification Bureau question](PRIV-A-31-certification-bureau-question.md) | Medium | Prod | S | B3 vendor | todo |
-| A-32 | [DRI art. 97 rules](PRIV-A-32-dri-art97-rules.md) | Medium | Prod | S/M | B2 | todo |
+| A-32 | [DRI art. 97 rules](PRIV-A-32-dri-art97-rules.md) | Medium | Prod | S/M | B2 | done (research; owner query pending) |
 | A-40 | [Gate: desk phases](PRIV-A-40-gate-desk-phases.md) | High | 1A(EFVP) | M | B1 | done (api 38f88c6, web fcb5037) |
 | A-41 | [Gate: pre-visit](PRIV-A-41-gate-previsit.md) | High | 1B(EFVP) | M | B2 | todo |
 | A-42 | [Gate: portal](PRIV-A-42-gate-portal.md) | Critical | 2 | M | B3 | todo |
