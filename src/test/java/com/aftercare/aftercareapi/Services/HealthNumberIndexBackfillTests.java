@@ -39,6 +39,10 @@ class HealthNumberIndexBackfillTests extends DeskTestData {
 
     @Test
     void itFillsKeysTokensPhonesAndHashesIsIdempotentAndLogsCountsOnly() throws Exception {
+        // other classes leave rows behind in the shared database: index them first and count the ones that can never be decrypted
+        run();
+        int others = Integer.parseInt(logged.get(0).replaceAll(".*undecryptable=", ""));
+        logged.clear();
         LocalDate dob = LocalDate.of(1970, 4, 5);
         String last = "Backfill" + letters();
         long id = newPatientWith("Zzz-Test Back", last, dob.toString(), "514-555-0199");
@@ -75,8 +79,8 @@ class HealthNumberIndexBackfillTests extends DeskTestData {
             assertFalse(line.contains("Zzz"), line);
             assertTrue(line.matches(".*keys=\\d+ phones=\\d+ indexed=\\d+ sharedIndexGroups=\\d+ undecryptable=\\d+"), line);
         }
-        assertTrue(logged.get(0).matches(".*keys=1 phones=1 indexed=1 sharedIndexGroups=\\d+ undecryptable=1"), logged.get(0));
-        assertTrue(logged.get(1).matches(".*keys=0 phones=0 indexed=0 sharedIndexGroups=\\d+ undecryptable=1"), logged.get(1));
+        assertTrue(logged.get(0).matches(".*keys=1 phones=1 indexed=1 sharedIndexGroups=\\d+ undecryptable=" + (others + 1)), logged.get(0));
+        assertTrue(logged.get(1).matches(".*keys=0 phones=0 indexed=0 sharedIndexGroups=\\d+ undecryptable=" + (others + 1)), logged.get(1));
     }
 
     @Test

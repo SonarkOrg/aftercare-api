@@ -319,7 +319,11 @@ class ArrivalTests extends IntegrationTest {
         assertTrue(c.get("toCheck").asInt() >= 3 && c.get("toCheck").asInt() <= c.get("expected").asInt());
         assertTrue(c.get("arrived").asInt() >= 1);
         assertTrue(c.get("closed").asInt() >= 1);
-        assertEquals(0, c.get("walkIns").asInt());
+        int walkIns = 0;
+        for (JsonNode x : a.get("rows")) {
+            if (x.get("walkIn").asBoolean()) walkIns++;
+        }
+        assertEquals(walkIns, c.get("walkIns").asInt()); // other classes create walk-ins on the same frozen day
     }
 
     @Test

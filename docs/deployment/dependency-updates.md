@@ -8,7 +8,7 @@ an open High/Critical advisory but does not approve versions.
 
 | Item | Value | Why |
 |---|---|---|
-| Spring Boot | **4.1.3**, exact pin in `pom.xml` | Newest line that is both released with patch versions and in open-source support to 2027-07-31. 4.0 ends 2026-12-31 (29 days away), 4.2.0 was released 2026-11-30 as a `.0` (move to 4.2.x after its first patches, same procedure), 3.5 ended 2026-06-30, 3.2 ended 2024-12-31. Source: endoflife.date `api/spring-boot.json`, opened on the build date. |
+| Spring Boot | **4.1.4**, exact pin in `pom.xml` | Newest line that is both released with patch versions and in open-source support to 2027-07-31. 4.0 ends 2026-12-31 (29 days away), 4.2.0 was released 2026-11-30 as a `.0` (move to 4.2.x after its first patches, same procedure), 3.5 ended 2026-06-30, 3.2 ended 2024-12-31. Source: endoflife.date `api/spring-boot.json`, opened on the build date. |
 | Java | 17 (Boot 4 supports 17 to 26) | The pom baseline. CI pins 17 so the build proves the baseline, not the newer JDK of a developer machine. |
 | Hibernate / Security / Framework | 7.4 / 7.1 / 7.0 (managed by Boot) | Follows the Boot line. |
 | H2 (tests only) | pinned **2.3.232** | Boot 4.1 manages 2.4.240, but with it every `CHECK (col IN (...))` created by a Flyway migration rejected valid rows ("Check constraint invalid"), while the same SQL run directly worked. 2.3.232 is the latest H2 Flyway 11 has been verified against. Revisit when Flyway verifies 2.4. |
@@ -73,3 +73,8 @@ names an owner, and is deleted once the dependency is fixed. Format and rules: `
      tags only.
   3. In branch protection require the `build` and `dependency-scan` jobs.
   4. Optional: Dependabot or Renovate for pull requests on patch releases of the pinned line.
+
+## 2026-12-22: Boot 4.1.3 to 4.1.4
+The CI gate blocked GHSA-hjgg-fgrg-v37h (CVE-2026-118028, Critical, Tomcat RewriteValve/RedirectValve) in `tomcat-embed-core`
+11.0.27. Boot 4.1.4 manages Tomcat 11.0.30 (fixed in 11.0.29). This app configures no rewrite valve, but the version was
+fixed instead of waived.
