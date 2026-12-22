@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-11 (`docs/compliance/README.md`, `efvp-produit.md` §5.4, §10); non-compliance R-46 |
 | Severity / gate | Critical / Prod |
-| Status | built 2026-12-22 (commit shas in docs/tickets/README.md) |
+| Status | done 2026-12-22 (api 457f3a9, web 927cd0c) |
 | Type | code |
 | Size | L (> 2 days: FHIR mapper, PDF, endpoint, UI) |
 | Depends on | Phase 1B merged (card columns, nullable questionnaire on walk-ins). A-25 (art. 265 register) for exports sent outside the clinic — this ticket ships with that destination disabled until A-25 lands. A-01 (no mask) so the export never carries a mask. |
