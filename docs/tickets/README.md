@@ -63,8 +63,8 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-44 | [Scope links, audit code display](PRIV-A-44-scope-patient-links-and-audit-code-display.md) | Critical | Prod | L | B2 (part 0 in 1B) | done (api 977198f, web 6b9aabf) |
 | A-45 | [Consent re-grant after contact change](PRIV-A-45-consent-regrant-after-contact-change.md) | Critical | Prod | L | B2 (desk part B1) | done (api 977198f, web 6b9aabf) |
 | A-46 | [SMTP TLS required](PRIV-A-46-smtp-tls-required.md) | High | Prod | S | B1 | done (api 47fe83c, web a032fc2) |
-| A-47 | [Supported Spring Boot, dependency scan](PRIV-A-47-supported-spring-boot-and-dependency-scanning.md) | High | Prod | L | B2 | partly implemented (api b9248f8, web a125e32): waiver owners unnamed, expire 2026-12-31; CI run (acceptance 6) open |
-| A-47b | [Supported Angular line, drop npm audit waivers](PRIV-A-47b-angular-supported-line.md) | High | Prod | L | B2 | todo (waivers expire 2026-12-31) |
+| A-47 | [Supported Spring Boot, dependency scan](PRIV-A-47-supported-spring-boot-and-dependency-scanning.md) | High | Prod | L | B2 | done (api b9248f8, web a125e32); CI run (acceptance 6) open |
+| A-47b | [Supported Angular line, drop npm audit waivers](PRIV-A-47b-angular-supported-line.md) | High | Prod | L | B2 | done (web 49e959b); real Auth0 login still to test |
 | A-47c | [Jackson 3 migration, drop the jackson2 and H2 stop-gaps](PRIV-A-47c-jackson3-and-h2-stopgaps.md) | Medium | Prod | M | B3 | todo |
 | A-48 | [Catch-all exception handler](PRIV-A-48-catch-all-exception-handler.md) | Medium | Prod | S/M | B1 | done (api 47fe83c, web a032fc2) |
 | A-49 | [No silent "sent"](PRIV-A-49-no-silent-sent.md) | High | Prod | M | B1 | done (api 47fe83c, web a032fc2) |
@@ -83,4 +83,4 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
   through the `privacy_gates` switches (spec r3 defaults them to "yes": the gate wins).
 - A-09: the 1B blind-index key must get its own key id, or a key rotation silently changes every NAM hash.
 - A-01: removing the column needs `VACUUM FULL` and backup rotation; the 1B psql gate check must be rewritten.
-- Spring Boot upgrade (A-47) touches the whole suite: run it alone. Angular 17 support needs a sibling ticket.
+- Spring Boot upgrade (A-47) touches the whole suite: run it alone.

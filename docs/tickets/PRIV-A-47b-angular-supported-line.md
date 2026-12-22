@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-47 (sibling of `PRIV-A-47`), risk R-48; LRSSS art. 105 al. 2 par. 5 (schedule for updating technology products) |
 | Severity / gate | High / Prod |
-| Status | todo (drafted by the PRIV-A-47 web pass; the lead curates) |
+| Status | done 2026-12-22 (web: see README row). Open: one real Auth0 login on the clinic tenant |
 | Type | code (build, framework upgrade) |
 | Size | L (> 2 days: several major steps, 1583 specs, bundle budget, live check) |
 | Depends on | PRIV-A-47 web CI merged (the audit gate shows when the waivers can go); owner decision on the target line |
@@ -55,3 +55,23 @@ migrations rewrite, `docs/security/dependency-waivers.md`.
 - Owner: which line to target and when; the waivers expire 2026-12-31, so this ticket is due before then or each
   waiver needs a fresh row with a fresh reason.
 - Bringing back SSR or hydration is not planned; if it ever is, review the SSR-related advisories first.
+
+## Decisions and reasons (2026-12-22)
+| Decision | Why | Alternative | Who may override |
+|---|---|---|---|
+| Angular 22 (22.3.4), one major at a time | Supported to 2028-06-30 | 21 (to 2027-06-30) | Owner |
+| Keep NgModules, Zone.js, eager change detection, XHR and Karma, all stated explicitly | Angular 21/22 changed these defaults; an upgrade must not change behaviour | Adopt the new defaults | Lead |
+| Dashboard and heavy shared widgets load lazily | The framework grew by about 77 kB; the initial total went from 708 to 602.56 kB | Raise the 650 kB budget | Lead |
+| `@auth0/auth0-angular` stays at 2.2.3 | Its peer range allows Angular 22 | Update to 2.18 if login misbehaves | Lead |
+| English September dates read "Sep" instead of "Sept" | Angular 21 locale data | Custom format | Owner |
+
+## Verification
+- `npm audit --omit=dev`: 0 vulnerabilities; waiver table empty; audit gate passes. Karma 1632 passed, i18n 0 findings.
+- 24 views (6 pages, 2 languages, 2 widths) compared with the Angular 17 build on mocked data: no layout difference.
+- Real API: 10 pages for each of the 4 roles without script errors or horizontal overflow; keyboard arrival and undo; a patient link.
+
+## Not verified / follow-up
+- A real Auth0 login, callback and silent token renewal (no tenant here): required before production.
+- Build and test tools (not shipped to users) still have advisories in `npm audit` (Karma's socket.io, http-proxy-middleware…).
+  The gate covers shipped code only. Clearing them all means replacing Karma and the webpack builder: separate ticket.
+- The CI workflow now uses Node 22.23.5; no GitHub run has been observed yet.

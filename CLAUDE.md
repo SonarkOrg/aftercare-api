@@ -11,7 +11,7 @@ Quebec patient-aftercare and clinic front-desk system for small/medium clinics (
 Two repos, always developed together on the same branch name:
 
 - `aftercare-api` — Spring Boot 4.1, Java 17, Postgres 16, Flyway.
-- `fe-aftercare-web` — Angular 17 (NgModules, lazy modules).
+- `fe-aftercare-web` — Angular 22 (NgModules, lazy modules).
 
 What exists: follow-ups with daily check-ins (FHIR R4 Questionnaire subset, rules as data), alerts,
 pre-appointment questionnaires with readiness, appointments + metrics, patient file (medical info,

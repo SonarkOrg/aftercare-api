@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-47 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.2); risk R-48 |
 | Severity / gate | High / Prod |
-| Status | partly implemented (wave 3b): the 17 web npm-audit waivers still name a role, not a person, and expire 2026-12-31 (owner must name a person and PRIV-A-47b must ship or the rows be renewed before 2026-12-24); acceptance 4 checked live 2026-12-14 on a fresh DB (V1..V13, role matrix, /q/ seed links, arrive/undo idempotent, 0 ERROR lines); acceptance 6 (GitHub CI run) not yet checkable. |
+| Status | done except acceptance 6 (GitHub CI run not yet observed). The web waivers are gone since PRIV-A-47b (2026-12-22); acceptance 4 checked live 2026-12-14. |
 | Type | code (build) + CI config |
 | Size | L (> 2 days: two upgrade steps, full test suite, live run) |
 | Depends on | Phase 1B merged (the whole suite must be stable first); before PRIV-A-29 (test the upgraded code) |
