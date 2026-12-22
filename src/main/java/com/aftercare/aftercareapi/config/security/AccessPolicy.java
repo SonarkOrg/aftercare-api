@@ -57,6 +57,8 @@ public final class AccessPolicy {
         r.add(new Rule(GET, "/api/patients/*", PATIENT_READ));
         r.add(new Rule(PUT, "/api/patients/*", PATIENT_WRITE));
         r.add(new Rule(DELETE, "/api/patients/*", PATIENT_DELETE));
+        r.add(new Rule(GET, "/api/patients/*/destruction-preview", PATIENT_DELETE));
+        r.add(new Rule(POST, "/api/patients/*/destroy", PATIENT_DELETE));
         r.add(new Rule(GET, "/api/patients/*/medical", CLINICAL_READ));
         r.add(new Rule(PUT, "/api/patients/*/health-number", CLINICAL_WRITE));
         r.add(new Rule(DELETE, "/api/patients/*/health-number", CLINICAL_WRITE));
@@ -161,6 +163,7 @@ public final class AccessPolicy {
         r.add(new Rule(PUT, "/api/settings/privacy-gates/*", SETTINGS_MANAGE));
         r.add(new Rule(POST, "/api/retention/dry-run", SETTINGS_MANAGE));
         r.add(new Rule(GET, "/api/retention/runs", SETTINGS_MANAGE));
+        r.add(new Rule(GET, "/api/settings/destructions", SETTINGS_MANAGE));
 
         r.add(new Rule(GET, "/api/staff", STAFF_READ));
         r.add(new Rule(POST, "/api/staff", STAFF_MANAGE));

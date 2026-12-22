@@ -74,7 +74,7 @@ public abstract class IntegrationTest {
                 + "checkin_reminder_time = time '18:00:00', appointment_reminder_enabled = false, appointment_reminder_hours = 48, "
                 + "missed_checkin_enabled = true, missed_checkin_cutoff = time '20:00:00', default_language = 'FR', "
                 + "retention_closed_follow_up_months = null, retention_deleted_document_months = null, retention_message_months = null, "
-                + "retention_notification_months = null, retention_audit_months = null, notifications_updated_at = null, "
+                + "retention_notification_months = null, retention_audit_months = null, retention_deleted_note_months = null, retention_deleted_medical_item_months = null, retention_closed_appointment_months = null, retention_communication_register_months = null, notifications_updated_at = null, "
                 + "notifications_updated_by_sub = null, notifications_updated_by_name = null, retention_updated_at = null, "
                 + "retention_updated_by_sub = null, retention_updated_by_name = null, collect_gender = false, collect_address = false, message_wording = 'NEUTRAL'");
     }

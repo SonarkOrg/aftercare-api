@@ -32,7 +32,7 @@ no decision · **B3** = blocked on the owner, the privacy officer, ops or a vend
 | A-07 | [Art. 7 access restrictions](PRIV-A-07-art-7-access-restrictions.md) | Critical | Prod | L | B2 | done (api: this commit, web b5fc18e) |
 | A-08 | [Deployment baseline](PRIV-A-08-deployment-baseline.md) | Critical | Prod | L | B1 code / B3 | todo |
 | A-09 | [PHI key management](PRIV-A-09-phi-key-management.md) | High | Prod | L | B2 | todo |
-| A-10 | [Retention completeness, destroy a file](PRIV-A-10-retention-completeness.md) | Critical | Prod | L | B2 | todo |
+| A-10 | [Retention completeness, destroy a file](PRIV-A-10-retention-completeness.md) | Critical | Prod | L | B2 | done (api: this commit, web 7bc54c8); periods to be set by the privacy officer |
 | A-11 | [Structured patient export](PRIV-A-11-patient-structured-export.md) | Critical | Prod | L | B2 | todo |
 | A-12 | [Clinic exit export](PRIV-A-12-clinic-exit-export.md) | High | Prod | L | B3 | todo |
 | A-13 | [Art. 78 subcontractor assessments](PRIV-A-13-art78-subcontractor-assessments.md) | Critical | Prod | M | B3 vendor | todo |

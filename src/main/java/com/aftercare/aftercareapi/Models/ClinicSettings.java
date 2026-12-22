@@ -74,6 +74,11 @@ public class ClinicSettings {
     private Integer retentionMessageMonths;
     private Integer retentionNotificationMonths;
     private Integer retentionAuditMonths;
+    // PRIV-A-10 (null = keep)
+    private Integer retentionDeletedNoteMonths;
+    private Integer retentionDeletedMedicalItemMonths;
+    private Integer retentionClosedAppointmentMonths;
+    private Integer retentionCommunicationRegisterMonths;
     private Instant retentionUpdatedAt;
     @Column(length = 255)
     private String retentionUpdatedBySub;

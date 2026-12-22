@@ -45,6 +45,16 @@ public class RetentionRun {
     private long notifications;
     @Column(nullable = false)
     private long auditEvents;
+    @Column(nullable = false)
+    private long notes;
+    @Column(nullable = false)
+    private long medicalItems;
+    @Column(nullable = false)
+    private long appointments;
+    @Column(nullable = false)
+    private long intakes;
+    @Column(nullable = false)
+    private long communications;
     @Column(nullable = false, length = 255)
     private String actorSub;
     @Column(length = 255)

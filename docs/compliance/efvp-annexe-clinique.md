@@ -262,7 +262,7 @@ Texte de la clinique (à valider avec votre agence de facturation) : ______
 
 Le produit conserve tout **indéfiniment** tant que la clinique n'a pas fixé de durée et que l'exploitation n'a pas
 activé la purge; c'est une **non-conformité** (art. 16; infraction art. 159 par. 1), pas un risque à accepter.
-Certaines catégories ne sont pas encore purgeables (marquées « non purgeable »; action A-10). Les durées sont la
+Toutes les catégories ci-dessous sont purgeables une fois la durée fixée, sauf mention contraire (action A-10). Les durées sont la
 décision de la clinique. Pour **chaque** catégorie, indiquer le minimum légal sur lequel elle s'appuie — le règlement
 adopté en vertu du Code des professions qui fixe la durée minimale de tenue des dossiers de la profession concernée
 (art. 16 LRSSS), à nommer et citer, ainsi que tout règlement pris en vertu de l'art. 16 al. 2 — et la raison de toute
@@ -275,9 +275,9 @@ durée qui le dépasse. Au terme, le renseignement est détruit ou anonymisé (a
 | Messages | | | | Oui |
 | Notifications terminées | | | | Oui |
 | Journal d'accès (12 mois minimum dans le produit) | | | | Oui |
-| Dossier patient complet (identité, antécédents, notes, documents actifs) | | | | **Non purgeable** (A-10) |
-| Notes et antécédents supprimés logiquement | | | | **Non purgeable** (A-10) |
-| Rendez-vous et réponses préalables | | | | **Non purgeable** (A-10) |
+| Dossier patient complet (identité, antécédents, notes, documents actifs) | | | | Destruction manuelle par un administrateur, avec preuve (A-10) |
+| Notes et antécédents supprimés logiquement | | | | Purgeable dès que la durée est fixée (A-10) |
+| Rendez-vous et réponses préalables | | | | Purgeable dès que la durée est fixée (A-10) |
 | Registre art. 265 (A-25) | | | | À construire |
 | Sauvegardes (rotation) | | | | Exploitation |
 | Corps de messages chez les sous-traitants d'envoi (A-55) | | | | Réglage du sous-traitant |

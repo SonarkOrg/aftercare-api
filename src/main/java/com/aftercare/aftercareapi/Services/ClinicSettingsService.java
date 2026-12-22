@@ -211,6 +211,10 @@ public class ClinicSettingsService {
         months(f, "messageMonths", r.messageMonths());
         months(f, "notificationMonths", r.notificationMonths());
         months(f, "auditMonths", r.auditMonths());
+        months(f, "deletedNoteMonths", r.deletedNoteMonths());
+        months(f, "deletedMedicalItemMonths", r.deletedMedicalItemMonths());
+        months(f, "closedAppointmentMonths", r.closedAppointmentMonths());
+        months(f, "communicationRegisterMonths", r.communicationRegisterMonths());
         Integer am = r.auditMonths();
         if (am != null && am >= 1 && am < retentionProps.auditMinMonths()) {
             f.error("auditMonths", "must be at least " + retentionProps.auditMinMonths() + " months");
@@ -222,11 +226,19 @@ public class ClinicSettingsService {
         diff(changed, "messageMonths", s.getRetentionMessageMonths(), r.messageMonths());
         diff(changed, "notificationMonths", s.getRetentionNotificationMonths(), r.notificationMonths());
         diff(changed, "auditMonths", s.getRetentionAuditMonths(), r.auditMonths());
+        diff(changed, "deletedNoteMonths", s.getRetentionDeletedNoteMonths(), r.deletedNoteMonths());
+        diff(changed, "deletedMedicalItemMonths", s.getRetentionDeletedMedicalItemMonths(), r.deletedMedicalItemMonths());
+        diff(changed, "closedAppointmentMonths", s.getRetentionClosedAppointmentMonths(), r.closedAppointmentMonths());
+        diff(changed, "communicationRegisterMonths", s.getRetentionCommunicationRegisterMonths(), r.communicationRegisterMonths());
         s.setRetentionClosedFollowUpMonths(r.closedFollowUpMonths());
         s.setRetentionDeletedDocumentMonths(r.deletedDocumentMonths());
         s.setRetentionMessageMonths(r.messageMonths());
         s.setRetentionNotificationMonths(r.notificationMonths());
         s.setRetentionAuditMonths(r.auditMonths());
+        s.setRetentionDeletedNoteMonths(r.deletedNoteMonths());
+        s.setRetentionDeletedMedicalItemMonths(r.deletedMedicalItemMonths());
+        s.setRetentionClosedAppointmentMonths(r.closedAppointmentMonths());
+        s.setRetentionCommunicationRegisterMonths(r.communicationRegisterMonths());
         s.setRetentionUpdatedAt(Instant.now(clock));
         s.setRetentionUpdatedBySub(actor.sub());
         s.setRetentionUpdatedByName(actor.name());
@@ -252,7 +264,8 @@ public class ClinicSettingsService {
         RetentionProperties.Purge p = retentionProps.purge();
         return new RetentionSettingsDTO(s.getRetentionClosedFollowUpMonths(), s.getRetentionDeletedDocumentMonths(),
                 s.getRetentionMessageMonths(), s.getRetentionNotificationMonths(), s.getRetentionAuditMonths(),
-                p.enabled(), p.dryRun(), s.getRetentionUpdatedAt(), s.getRetentionUpdatedByName());
+                s.getRetentionDeletedNoteMonths(), s.getRetentionDeletedMedicalItemMonths(), s.getRetentionClosedAppointmentMonths(),
+                s.getRetentionCommunicationRegisterMonths(), p.enabled(), p.dryRun(), s.getRetentionUpdatedAt(), s.getRetentionUpdatedByName());
     }
 
     /** The settings row itself (created with defaults on first use), for jobs and renderers. */

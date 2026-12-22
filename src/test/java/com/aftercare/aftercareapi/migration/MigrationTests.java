@@ -24,14 +24,48 @@ class MigrationTests extends IntegrationTest {
     Flyway flyway;
 
     @Test
-    void v1ToV14AreAppliedSuccessfully() {
+    void v1ToV15AreAppliedSuccessfully() {
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
         for (MigrationInfo m : applied) {
             assertTrue(m.getState().isApplied() && !m.getState().isFailed(), m.getVersion() + " " + m.getState());
         }
         assertEquals(0, flyway.info().pending().length);
         assertEquals("baseline", applied.get(0).getDescription());
+    }
+
+    @Test
+    void v15RetentionCompletenessHolds() {
+        Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        // every AuditAction (incl. the two destruction actions) is accepted by the re-created CHECK
+        for (com.aftercare.aftercareapi.Enums.AuditAction action : com.aftercare.aftercareapi.Enums.AuditAction.values()) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v15-check', ?, 'PATIENT')", now, action.name());
+        }
+        for (String action : List.of("PATIENT_FILE_DESTROYED", "PATIENT_DESTRUCTION_PREVIEWED")) {
+            assertEquals(1, jdbc.queryForObject("select count(*) from audit_events where actor_sub = 'zzz-v15-check' and action = ?", Integer.class, action), action);
+        }
+        var bad = assertThrows(DataIntegrityViolationException.class,
+                () -> jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v15-check', 'BOGUS', 'PATIENT')", now));
+        assertTrue(bad.getMessage().toLowerCase().contains("audit_events_action_check"), bad.getMessage());
+        jdbc.update("delete from audit_events where actor_sub = 'zzz-v15-check'");
+
+        // the destruction proof: every reason of the ticket fits (the longest is 26 characters), anything else is refused
+        String sql = "insert into patient_destructions (patient_id, destroyed_at, destroyed_by_sub, reason, counts) values (999015, ?, 'zzz-v15-actor', ?, 'followUps=0')";
+        for (String reason : List.of("RETENTION_EXPIRED", "PATIENT_REQUEST", "CREATED_IN_ERROR", "DUPLICATE_MERGED_ELSEWHERE")) {
+            jdbc.update(sql, now, reason);
+        }
+        var r = assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(sql, now, "OTHER"));
+        assertTrue(r.getMessage().toLowerCase().contains("patient_destructions_reason_check"), r.getMessage());
+        jdbc.update("delete from patient_destructions where destroyed_by_sub = 'zzz-v15-actor'");
+
+        // the new periods default to NULL (keep) and the new run counters to 0
+        assertEquals(0, jdbc.queryForObject("select count(*) from clinic_settings where retention_deleted_note_months is not null "
+                + "or retention_deleted_medical_item_months is not null or retention_closed_appointment_months is not null "
+                + "or retention_communication_register_months is not null", Integer.class));
+        jdbc.update("insert into retention_runs (mode, run_trigger, status, started_at, actor_sub) values ('DRY_RUN', 'MANUAL', 'SUCCEEDED', ?, 'zzz-v15-actor')", now);
+        var run = jdbc.queryForMap("select notes, medical_items, appointments, intakes, communications from retention_runs where actor_sub = 'zzz-v15-actor'");
+        assertEquals(List.of(0L, 0L, 0L, 0L, 0L), run.values().stream().map(v -> ((Number) v).longValue()).toList());
+        jdbc.update("delete from retention_runs where actor_sub = 'zzz-v15-actor'");
     }
 
     @Test

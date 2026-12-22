@@ -27,6 +27,7 @@ import java.time.ZoneId;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -45,7 +46,10 @@ class RetentionServiceTests extends IntegrationTest {
     @BeforeEach
     void emptyOutData() {
         for (String table : List.of("retention_runs", "patient_activity", "alerts", "check_ins", "patient_access_links", "notification_outbox",
-                "follow_ups", "patient_documents", "document_blobs", "patient_messages", "audit_events")) {
+                "follow_ups", "patient_documents", "document_blobs", "patient_messages", "audit_events",
+                // PRIV-A-10 fixtures
+                "appointment_intake_flags", "appointment_intakes", "appointments", "care_notes", "patient_allergies", "patient_medications",
+                "patient_procedures", "patient_diagnoses", "communication_register")) {
             jdbc.update("delete from " + table);
         }
     }
@@ -258,7 +262,7 @@ class RetentionServiceTests extends IntegrationTest {
         var audit = jdbc.queryForMap("select actor_sub, actor_name, resource_type, patient_id, detail from audit_events where action = 'RETENTION_PURGE'");
         assertEquals("RETENTION", audit.get("resource_type"));
         assertNull(audit.get("patient_id"));
-        assertEquals("followUps=2,checkIns=1,alerts=" + f.oldAlerts().size() + ",documents=1,messages=2,notifications=4,auditEvents=0", audit.get("detail"));
+        assertEquals("followUps=2,checkIns=1,alerts=" + f.oldAlerts().size() + ",documents=1,messages=2,notifications=4,auditEvents=0,notes=0,medicalItems=0,appointments=0,intakes=0,communications=0", audit.get("detail"));
     }
 
     @Test
@@ -273,7 +277,7 @@ class RetentionServiceTests extends IntegrationTest {
         assertEquals("Test Admin", run.get("actorName").asText());
         assertFalse(run.get("startedAt").isNull());
         assertFalse(run.get("finishedAt").isNull());
-        assertEquals(List.of("followUps", "checkIns", "alerts", "documents", "messages", "notifications", "auditEvents"), fieldNames(run.get("counts")));
+        assertEquals(List.of("followUps", "checkIns", "alerts", "documents", "messages", "notifications", "auditEvents", "notes", "medicalItems", "appointments", "intakes", "communications"), fieldNames(run.get("counts")));
         assertEquals(List.of("id", "mode", "trigger", "status", "startedAt", "finishedAt", "counts", "actorName"), fieldNames(run));
         // it always works, whatever the purge flags say, and is listed newest first, last 20
         for (int i = 0; i < 22; i++) {
@@ -376,4 +380,204 @@ class RetentionServiceTests extends IntegrationTest {
                 Timestamp.from(ts(at)), patient, ref, category, kind);
     }
 
+
+    // ---- PRIV-A-10: notes, medical items, closed appointments (+ intakes), art. 265 register
+
+    private void a10Periods(Integer notes, Integer medical, Integer appointments, Integer register) {
+        jdbc.update("update clinic_settings set retention_deleted_note_months = ?, retention_deleted_medical_item_months = ?, "
+                + "retention_closed_appointment_months = ?, retention_communication_register_months = ?", notes, medical, appointments, register);
+    }
+
+    private record A10(long patient, long oldDeletedNote, long oldActiveNote, long recentDeletedNote, List<String> medicalTables,
+                       List<List<Long>> medicalOldDeleted, List<List<Long>> medicalKept, long apptCompleted, long apptCancelled,
+                       long apptNoShow, long apptOpenOld, long apptRecent, long intakeCompleted, long linkCompleted, long linkOpen,
+                       long oldRegister, long recentRegister) {
+    }
+
+    private long id(JsonNode n) {
+        return n.get("id").asLong();
+    }
+
+    private long appointmentAt(long patient, String scheduledAt, String status, boolean intake) throws Exception {
+        JsonNode a = newAppointment(patient, "SURGERY", "ORTHOPEDIC_SURGERY", scheduledAt);
+        long id = a.get("appointment").get("id").asLong();
+        if (intake) {
+            mockMvc.perform(post("/api/public/q/" + a.get("accessCode").asText()).contentType(MediaType.APPLICATION_JSON)
+                    .content(intakeBody(SURGERY_URL, true, true, true))).andExpect(status().isCreated());
+        }
+        jdbc.update("update appointments set status = ? where id = ?", status, id);
+        return id;
+    }
+
+    /** "Now" is 2026-10-14; 12 months back is 2025-10-14. Old = 2024, recent = September/October 2026. */
+    private A10 buildA10() throws Exception {
+        on(LocalDate.of(2024, 2, 1));
+        long p = newPatient();
+        // notes: one deleted long ago, one never deleted, one deleted recently
+        long n1 = id(json(call(post("/api/patients/" + p + "/notes").contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"zzz old deleted\"}"))));
+        long n2 = id(json(call(post("/api/patients/" + p + "/notes").contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"zzz old active\"}"))));
+        long n3 = id(json(call(post("/api/patients/" + p + "/notes").contentType(MediaType.APPLICATION_JSON).content("{\"body\":\"zzz recent deleted\"}"))));
+        on(LocalDate.of(2024, 3, 1));
+        assertEquals(200, call(post("/api/notes/" + n1 + "/delete").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"entered in error\"}")).getResponse().getStatus());
+        on(LocalDate.of(2026, 9, 20));
+        assertEquals(200, call(post("/api/notes/" + n3 + "/delete").contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"entered in error\"}")).getResponse().getStatus());
+
+        // the four medical lists: old deleted, old active, recent deleted
+        String[][] lists = {
+                {"allergies", "patient_allergies", "{\"substance\":\"Zzz-Test\",\"severity\":\"MILD\",\"reaction\":null}"},
+                {"medications", "patient_medications", "{\"name\":\"Zzz-Test\",\"dose\":null,\"frequency\":null,\"startDate\":null}"},
+                {"procedures", "patient_procedures", "{\"name\":\"Zzz-Test\",\"performedOn\":\"2024-01-15\",\"surgeonStaffId\":null,\"surgeonName\":null}"},
+                {"diagnoses", "patient_diagnoses", "{\"description\":\"Zzz-Test\",\"icd10Code\":null,\"diagnosedOn\":null}"}};
+        List<String> tables = new java.util.ArrayList<>();
+        List<List<Long>> oldDeleted = new java.util.ArrayList<>();
+        List<List<Long>> kept = new java.util.ArrayList<>();
+        for (String[] l : lists) {
+            on(LocalDate.of(2024, 2, 1));
+            String base = "/api/patients/" + p + "/" + l[0];
+            long a = id(json(call(post(base).contentType(MediaType.APPLICATION_JSON).content(l[2]))));
+            long b = id(json(call(post(base).contentType(MediaType.APPLICATION_JSON).content(l[2]))));
+            long c = id(json(call(post(base).contentType(MediaType.APPLICATION_JSON).content(l[2]))));
+            on(LocalDate.of(2024, 3, 1));
+            assertEquals(204, call(delete(base + "/" + a)).getResponse().getStatus());
+            on(LocalDate.of(2026, 9, 20));
+            assertEquals(204, call(delete(base + "/" + c)).getResponse().getStatus());
+            tables.add(l[1]);
+            oldDeleted.add(List.of(a));
+            kept.add(List.of(b, c));
+        }
+
+        // appointments: three finished and old (one with an intake and flags), one OPEN and old, one finished and recent
+        on(LocalDate.of(2024, 2, 1));
+        long completed = appointmentAt(p, "2024-02-02T09:00:00", "COMPLETED", true);
+        long cancelled = appointmentAt(p, "2024-02-02T10:00:00", "CANCELLED", false);
+        long noShow = appointmentAt(p, "2024-02-02T11:00:00", "NO_SHOW", false);
+        long openOld = appointmentAt(p, "2024-02-02T12:00:00", "READY", true);
+        on(LocalDate.of(2026, 9, 30));
+        long recent = appointmentAt(p, "2026-10-01T09:00:00", "COMPLETED", false);
+        long intake = count("select id from appointment_intakes where appointment_id = ?", completed);
+        assertTrue(count("select count(*) from appointment_intake_flags where intake_id = ?", intake) > 0, "the fixture needs intake flags");
+        long linkCompleted = count("select id from patient_access_links where appointment_id = ?", completed);
+        long linkOpen = count("select id from patient_access_links where appointment_id = ?", openOld);
+        insertOutbox(p, "APPOINTMENT_LINK", "SENT", false, ts("2024-02-01T15:00:00Z"), null, completed, null);
+        insertOutbox(p, "APPOINTMENT_LINK", "PENDING", false, ts("2024-02-01T15:00:00Z"), null, openOld, null);
+
+        // art. 265 register: one communication from 2024, one from this month
+        String reg = "insert into communication_register (patient_id, communicated_on, nature, recipient_kind, recipient_name, purpose, justification, "
+                + "source, recorded_at, recorded_by_sub) values (?, ?, 'OTHER', 'OTHER', 'Zzz-Test Destinataire', 'zzz purpose', 'zzz basis', 'MANUAL', ?, 'zzz')";
+        jdbc.update(reg, p, java.sql.Date.valueOf("2024-05-01"), Timestamp.from(ts("2026-10-01T12:00:00Z")));
+        jdbc.update(reg, p, java.sql.Date.valueOf("2026-10-01"), Timestamp.from(ts("2026-10-01T12:00:00Z")));
+        List<Long> regs = jdbc.queryForList("select id from communication_register order by communicated_on", Long.class);
+        on(LocalDate.of(2026, 10, 14));
+        return new A10(p, n1, n2, n3, tables, oldDeleted, kept, completed, cancelled, noShow, openOld, recent, intake, linkCompleted, linkOpen,
+                regs.get(0), regs.get(1));
+    }
+
+    private long a10Rows() {
+        long total = 0;
+        for (String t : List.of("care_notes", "patient_allergies", "patient_medications", "patient_procedures", "patient_diagnoses", "appointments",
+                "appointment_intakes", "appointment_intake_flags", "patient_access_links", "notification_outbox", "patient_activity",
+                "communication_register")) {
+            total += count("select count(*) from " + t);
+        }
+        return total;
+    }
+
+    @Test
+    void thePriv10PeriodsAreNullByDefaultSoNothingNewIsCountedOrDeleted() throws Exception {
+        buildA10();
+        long before = a10Rows();
+        assertEquals(RetentionCounts.ZERO, retention.run(RetentionMode.DRY_RUN, RetentionTrigger.MANUAL, ADMIN).counts());
+        assertEquals(RetentionCounts.ZERO, retention.run(RetentionMode.PURGE, RetentionTrigger.MANUAL, ADMIN).counts());
+        assertEquals(before, a10Rows());
+    }
+
+    @Test
+    void aDryRunCountsThePriv10CategoriesAndDeletesNothing() throws Exception {
+        A10 f = buildA10();
+        a10Periods(12, 12, 12, 12);
+        long before = a10Rows();
+        RetentionRunDTO dry = retention.run(RetentionMode.DRY_RUN, RetentionTrigger.MANUAL, ADMIN);
+        assertEquals(new RetentionCounts(0, 0, 0, 0, 0, 0, 0, 1, 4, 3, 1, 1), dry.counts());
+        assertEquals(before, a10Rows());
+        assertEquals(1, count("select count(*) from care_notes where id = ?", f.oldDeletedNote()));
+        // one period set at a time counts only its own category
+        a10Periods(12, null, null, null);
+        assertEquals(new RetentionCounts(0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0), retention.run(RetentionMode.DRY_RUN, RetentionTrigger.MANUAL, ADMIN).counts());
+        a10Periods(null, null, null, 12);
+        assertEquals(new RetentionCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1), retention.run(RetentionMode.DRY_RUN, RetentionTrigger.MANUAL, ADMIN).counts());
+    }
+
+    @Test
+    void aPurgeDeletesExactlyTheExpiredPriv10RowsAndTheirChildren() throws Exception {
+        A10 f = buildA10();
+        a10Periods(12, 12, 12, 12);
+        long patientActivityOfNotes = count("select count(*) from patient_activity where kind = 'NOTE_ADDED' and ref_id = ?", f.oldDeletedNote());
+        assertEquals(1, patientActivityOfNotes);
+        RetentionRunDTO run = retention.run(RetentionMode.PURGE, RetentionTrigger.MANUAL, ADMIN);
+        assertEquals(new RetentionCounts(0, 0, 0, 0, 0, 0, 0, 1, 4, 3, 1, 1), run.counts());
+        assertEquals("SUCCEEDED", run.status().name());
+
+        // notes: the old deleted one and its timeline entry go; the active and the recently deleted stay with theirs
+        assertEquals(0, count("select count(*) from care_notes where id = ?", f.oldDeletedNote()));
+        assertEquals(0, count("select count(*) from patient_activity where kind = 'NOTE_ADDED' and ref_id = ?", f.oldDeletedNote()));
+        assertEquals(2, count("select count(*) from care_notes where id in (?, ?)", f.oldActiveNote(), f.recentDeletedNote()));
+        assertEquals(2, count("select count(*) from patient_activity where kind = 'NOTE_ADDED' and ref_id in (?, ?)", f.oldActiveNote(), f.recentDeletedNote()));
+
+        // the four medical lists
+        for (int i = 0; i < f.medicalTables().size(); i++) {
+            String t = f.medicalTables().get(i);
+            assertEquals(0, count("select count(*) from " + t + " where id = ?", f.medicalOldDeleted().get(i).get(0)), t);
+            for (long keep : f.medicalKept().get(i)) {
+                assertEquals(1, count("select count(*) from " + t + " where id = ?", keep), t);
+            }
+        }
+
+        // appointments: the three finished old ones go with intake, flags, link, outbox and timeline; the open old one and the recent one stay
+        for (long gone : new long[]{f.apptCompleted(), f.apptCancelled(), f.apptNoShow()}) {
+            assertEquals(0, count("select count(*) from appointments where id = ?", gone));
+            assertEquals(0, count("select count(*) from patient_access_links where appointment_id = ?", gone));
+            assertEquals(0, count("select count(*) from notification_outbox where appointment_id = ?", gone));
+            assertEquals(0, count("select count(*) from patient_activity where kind like 'APPOINTMENT_%' and ref_id = ?", gone));
+        }
+        assertEquals(0, count("select count(*) from appointment_intakes where id = ?", f.intakeCompleted()));
+        assertEquals(0, count("select count(*) from appointment_intake_flags where intake_id = ?", f.intakeCompleted()));
+        assertEquals(0, count("select count(*) from patient_access_links where id = ?", f.linkCompleted()));
+        assertEquals(1, count("select count(*) from appointments where id = ?", f.apptOpenOld()));
+        assertEquals(1, count("select count(*) from appointment_intakes where appointment_id = ?", f.apptOpenOld()));
+        assertTrue(count("select count(*) from appointment_intake_flags where intake_id in (select id from appointment_intakes where appointment_id = ?)", f.apptOpenOld()) > 0);
+        assertEquals(1, count("select count(*) from patient_access_links where id = ?", f.linkOpen()));
+        assertEquals(1, count("select count(*) from notification_outbox where appointment_id = ?", f.apptOpenOld()));
+        assertTrue(count("select count(*) from patient_activity where kind like 'APPOINTMENT_%' and ref_id = ?", f.apptOpenOld()) > 0);
+        assertEquals(1, count("select count(*) from appointments where id = ?", f.apptRecent()));
+        assertTrue(count("select count(*) from patient_activity where kind like 'APPOINTMENT_%' and ref_id = ?", f.apptRecent()) > 0);
+
+        // register: by the communication date
+        assertEquals(0, count("select count(*) from communication_register where id = ?", f.oldRegister()));
+        assertEquals(1, count("select count(*) from communication_register where id = ?", f.recentRegister()));
+
+        // the run row and the audit detail carry counts only
+        var row = jdbc.queryForMap("select notes, medical_items, appointments, intakes, communications from retention_runs where id = ?", run.id());
+        assertEquals(List.of(1L, 4L, 3L, 1L, 1L), row.values().stream().map(v -> ((Number) v).longValue()).toList());
+        assertEquals("followUps=0,checkIns=0,alerts=0,documents=0,messages=0,notifications=0,auditEvents=0,notes=1,medicalItems=4,appointments=3,intakes=1,communications=1",
+                jdbc.queryForObject("select detail from audit_events where action = 'RETENTION_PURGE'", String.class));
+        // a second run finds nothing more
+        assertEquals(RetentionCounts.ZERO, retention.run(RetentionMode.PURGE, RetentionTrigger.MANUAL, ADMIN).counts());
+    }
+
+    @Test
+    void thePriv10PurgeWorksInBatchesOfTen() throws Exception {
+        A10 f = buildA10();
+        // 25 more finished old appointments: three batches of ten
+        on(LocalDate.of(2024, 2, 1));
+        for (int i = 0; i < 25; i++) {
+            long id = appointmentAt(f.patient(), "2024-02-02T09:00:00", "NO_SHOW", false);
+            assertTrue(id > 0);
+        }
+        on(LocalDate.of(2026, 10, 14));
+        a10Periods(null, null, 12, null);
+        RetentionRunDTO run = retention.run(RetentionMode.PURGE, RetentionTrigger.MANUAL, ADMIN);
+        assertEquals(28, run.counts().appointments());
+        assertEquals(1, count("select count(*) from appointments where scheduled_at < ?", Timestamp.from(ts("2025-10-14T16:00:00Z"))),
+                "only the open old appointment is left behind");
+    }
 }

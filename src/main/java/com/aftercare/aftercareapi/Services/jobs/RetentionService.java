@@ -45,6 +45,12 @@ public class RetentionService {
 
     private static final String FU_COND = "((f.status = com.aftercare.aftercareapi.Enums.FollowUpStatus.CLOSED and f.closedAt < :c) "
             + "or (f.status = com.aftercare.aftercareapi.Enums.FollowUpStatus.ACTIVE and f.endDate < :d))";
+    /** PRIV-A-10: only a finished appointment can expire; SCHEDULED, READY and NEEDS_REVIEW are open care and are never purged. */
+    private static final String APPT_COND = "a.status in (com.aftercare.aftercareapi.Enums.AppointmentStatus.COMPLETED, "
+            + "com.aftercare.aftercareapi.Enums.AppointmentStatus.CANCELLED, com.aftercare.aftercareapi.Enums.AppointmentStatus.NO_SHOW) "
+            + "and a.scheduledAt < :ac";
+    /** The four soft-deletable medical lists (allergies, medications, procedures, diagnoses). */
+    private static final List<String> MEDICAL_ENTITIES = List.of("Allergy", "Medication", "PatientProcedure", "Diagnosis");
     private static final String TERMINAL = "(com.aftercare.aftercareapi.Enums.NotificationStatus.SENT, "
             + "com.aftercare.aftercareapi.Enums.NotificationStatus.FAILED, "
             + "com.aftercare.aftercareapi.Enums.NotificationStatus.CANCELLED, "
@@ -139,6 +145,11 @@ public class RetentionService {
             r.setMessages(finalCounts.messages());
             r.setNotifications(finalCounts.notifications());
             r.setAuditEvents(finalCounts.auditEvents());
+            r.setNotes(finalCounts.notes());
+            r.setMedicalItems(finalCounts.medicalItems());
+            r.setAppointments(finalCounts.appointments());
+            r.setIntakes(finalCounts.intakes());
+            r.setCommunications(finalCounts.communications());
             return toDto(runs.saveAndFlush(r));
         });
         audit.recordAccess(actor, mode == RetentionMode.DRY_RUN ? AuditAction.RETENTION_DRY_RUN : AuditAction.RETENTION_PURGE,
@@ -157,7 +168,7 @@ public class RetentionService {
     // ---- cutoffs
 
     private record Cutoffs(Instant followUp, LocalDate followUpDate, Instant document, Instant message, Instant notification,
-                           Instant audit) {
+                           Instant audit, Instant note, Instant medical, Instant appointment, LocalDate register) {
     }
 
     private Cutoffs cutoffs(ClinicSettings cfg) {
@@ -165,7 +176,10 @@ public class RetentionService {
         Instant fu = at(now, cfg.getRetentionClosedFollowUpMonths());
         return new Cutoffs(fu, fu == null ? null : fu.atZone(clock.getZone()).toLocalDate().minusDays(1),
                 at(now, cfg.getRetentionDeletedDocumentMonths()), at(now, cfg.getRetentionMessageMonths()),
-                at(now, cfg.getRetentionNotificationMonths()), at(now, cfg.getRetentionAuditMonths()));
+                at(now, cfg.getRetentionNotificationMonths()), at(now, cfg.getRetentionAuditMonths()),
+                at(now, cfg.getRetentionDeletedNoteMonths()), at(now, cfg.getRetentionDeletedMedicalItemMonths()),
+                at(now, cfg.getRetentionClosedAppointmentMonths()),
+                cfg.getRetentionCommunicationRegisterMonths() == null ? null : now.minusMonths(cfg.getRetentionCommunicationRegisterMonths()).toLocalDate());
     }
 
     private static Instant at(ZonedDateTime now, Integer months) {
@@ -204,7 +218,27 @@ public class RetentionService {
             }
             long auditEvents = c.audit() == null ? 0 : single(em.createQuery(
                     "select count(e) from AuditEvent e where e.occurredAt < :c", Long.class).setParameter("c", c.audit()));
-            return new RetentionCounts(followUps, checkIns, alerts, documents, messages, notifications, auditEvents);
+            long notes = c.note() == null ? 0 : single(em.createQuery(
+                    "select count(n) from CareNote n where n.deletedAt < :c", Long.class).setParameter("c", c.note()));
+            long medical = 0;
+            if (c.medical() != null) {
+                for (String entity : MEDICAL_ENTITIES) {
+                    medical += single(em.createQuery("select count(i) from " + entity + " i where i.deletedAt < :c", Long.class)
+                            .setParameter("c", c.medical()));
+                }
+            }
+            long appointments = 0;
+            long intakes = 0;
+            if (c.appointment() != null) {
+                appointments = single(em.createQuery("select count(a) from Appointment a where " + APPT_COND, Long.class)
+                        .setParameter("ac", c.appointment()));
+                intakes = single(em.createQuery("select count(i) from AppointmentIntake i where i.appointment.id in "
+                        + "(select a.id from Appointment a where " + APPT_COND + ")", Long.class).setParameter("ac", c.appointment()));
+            }
+            long communications = c.register() == null ? 0 : single(em.createQuery(
+                    "select count(e) from CommunicationRegisterEntry e where e.communicatedOn < :c", Long.class).setParameter("c", c.register()));
+            return new RetentionCounts(followUps, checkIns, alerts, documents, messages, notifications, auditEvents, notes, medical,
+                    appointments, intakes, communications);
         });
     }
 
@@ -265,7 +299,105 @@ public class RetentionService {
                 auditEvents += n;
             } while (n > 0);
         }
-        return new RetentionCounts(followUps, checkIns, alerts, documents, messages, notifications, auditEvents);
+        long notes = 0;
+        if (c.note() != null) {
+            long n;
+            do {
+                n = tx.execute(s -> purgeNotes(c.note(), batch));
+                notes += n;
+            } while (n > 0);
+        }
+        long medical = 0;
+        if (c.medical() != null) {
+            for (String entity : MEDICAL_ENTITIES) {
+                long n;
+                do {
+                    n = tx.execute(s -> purgeMedical(entity, c.medical(), batch));
+                    medical += n;
+                } while (n > 0);
+            }
+        }
+        long appointments = 0;
+        long intakes = 0;
+        if (c.appointment() != null) {
+            long[] step;
+            do {
+                step = tx.execute(s -> purgeAppointments(c.appointment(), batch));
+                appointments += step[0];
+                intakes += step[1];
+            } while (step[0] > 0);
+        }
+        long communications = 0;
+        if (c.register() != null) {
+            long n;
+            do {
+                n = tx.execute(s -> purgeRegister(c.register(), batch));
+                communications += n;
+            } while (n > 0);
+        }
+        return new RetentionCounts(followUps, checkIns, alerts, documents, messages, notifications, auditEvents, notes, medical,
+                appointments, intakes, communications);
+    }
+
+    /** One batch of soft-deleted notes with their timeline entry (NOTE_ADDED, ref id = the note). */
+    private long purgeNotes(Instant cutoff, int batch) {
+        List<Long> ids = em.createQuery("select n.id from CareNote n where n.deletedAt < :c order by n.id", Long.class)
+                .setParameter("c", cutoff).setMaxResults(batch).getResultList();
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        activity(List.of(ActivityKind.NOTE_ADDED), ids);
+        int n = em.createQuery("delete from CareNote n where n.id in :ids").setParameter("ids", ids).executeUpdate();
+        em.flush();
+        return n;
+    }
+
+    /** One batch of soft-deleted rows of one medical list ({@code entity} comes from the fixed {@link #MEDICAL_ENTITIES}). */
+    private long purgeMedical(String entity, Instant cutoff, int batch) {
+        List<Long> ids = em.createQuery("select i.id from " + entity + " i where i.deletedAt < :c order by i.id", Long.class)
+                .setParameter("c", cutoff).setMaxResults(batch).getResultList();
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        int n = em.createQuery("delete from " + entity + " i where i.id in :ids").setParameter("ids", ids).executeUpdate();
+        em.flush();
+        return n;
+    }
+
+    /**
+     * One batch of finished appointments past the cut-off, with everything that hangs off them: the intake (questionnaire
+     * answers) and its flags, the appointment links, the outbox rows and the timeline entries. Returns {appointments, intakes}.
+     */
+    private long[] purgeAppointments(Instant cutoff, int batch) {
+        List<Long> ids = em.createQuery("select a.id from Appointment a where " + APPT_COND + " order by a.id", Long.class)
+                .setParameter("ac", cutoff).setMaxResults(batch).getResultList();
+        if (ids.isEmpty()) {
+            return new long[2];
+        }
+        // the flags are an element collection: delete its rows explicitly, a bulk delete of the owner does not
+        em.createNativeQuery("delete from appointment_intake_flags where intake_id in "
+                + "(select id from appointment_intakes where appointment_id in (:ids))").setParameter("ids", ids).executeUpdate();
+        long intakes = em.createQuery("delete from AppointmentIntake i where i.appointment.id in :ids").setParameter("ids", ids).executeUpdate();
+        em.createQuery("delete from PatientAccessLink l where l.appointment.id in :ids").setParameter("ids", ids).executeUpdate();
+        em.createQuery("delete from NotificationOutbox n where n.appointmentId in :ids").setParameter("ids", ids).executeUpdate();
+        activity(List.of(ActivityKind.APPOINTMENT_CREATED, ActivityKind.APPOINTMENT_RESCHEDULED, ActivityKind.APPOINTMENT_STATUS_CHANGED,
+                ActivityKind.APPOINTMENT_INTAKE_SUBMITTED, ActivityKind.APPOINTMENT_DELETED, ActivityKind.APPOINTMENT_ARRIVED,
+                ActivityKind.APPOINTMENT_ARRIVAL_UNDONE), ids);
+        long appointments = em.createQuery("delete from Appointment a where a.id in :ids").setParameter("ids", ids).executeUpdate();
+        em.flush();
+        return new long[]{appointments, intakes};
+    }
+
+    /** One batch of art. 265 register rows whose communication date is before the cut-off (the register repository has no delete). */
+    private long purgeRegister(LocalDate cutoff, int batch) {
+        List<Long> ids = em.createQuery("select e.id from CommunicationRegisterEntry e where e.communicatedOn < :c order by e.id", Long.class)
+                .setParameter("c", cutoff).setMaxResults(batch).getResultList();
+        if (ids.isEmpty()) {
+            return 0;
+        }
+        int n = em.createQuery("delete from CommunicationRegisterEntry e where e.id in :ids").setParameter("ids", ids).executeUpdate();
+        em.flush();
+        return n;
     }
 
     /** One batch of expired follow-ups with everything that hangs off them. Returns {followUps, checkIns, alerts}. */
@@ -359,6 +491,7 @@ public class RetentionService {
     private static RetentionRunDTO toDto(RetentionRun r) {
         return new RetentionRunDTO(r.getId(), r.getMode(), r.getTrigger(), r.getStatus(), r.getStartedAt(), r.getFinishedAt(),
                 new RetentionCounts(r.getFollowUps(), r.getCheckIns(), r.getAlerts(), r.getDocuments(), r.getMessages(),
-                        r.getNotifications(), r.getAuditEvents()), r.getActorName());
+                        r.getNotifications(), r.getAuditEvents(), r.getNotes(), r.getMedicalItems(), r.getAppointments(), r.getIntakes(),
+                        r.getCommunications()), r.getActorName());
     }
 }

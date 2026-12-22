@@ -195,4 +195,37 @@ class SettingsNotificationsRetentionTests extends IntegrationTest {
         assertEquals(200, putRetention("{\"messageMonths\":1}").getResponse().getStatus());
     }
 
+    private static final String[] A10_FIELDS = {"deletedNoteMonths", "deletedMedicalItemMonths", "closedAppointmentMonths", "communicationRegisterMonths"};
+
+    /** PRIV-A-10 acceptance 3: every new period defaults to null (keep), is validated like the others, and round-trips. */
+    @Test
+    void thePriv10PeriodsDefaultToNullValidateAndRoundTrip() throws Exception {
+        JsonNode d = json(as(asRole(AccessRole.ADMIN), get("/api/settings/retention")));
+        for (String f : A10_FIELDS) {
+            assertTrue(d.has(f) && d.get(f).isNull(), f);
+        }
+        for (String f : A10_FIELDS) {
+            for (String bad : new String[]{"0", "-1", "1201"}) {
+                MvcResult r = putRetention("{\"" + f + "\":" + bad + "}");
+                assertEquals(400, r.getResponse().getStatus(), f + " " + bad);
+                assertEquals("must be between 1 and 1200 months", json(r).get("fieldErrors").get(f).asText());
+            }
+            assertEquals(400, putRetention("{\"" + f + "\":\"soon\"}").getResponse().getStatus());
+            assertEquals(200, putRetention("{\"" + f + "\":1}").getResponse().getStatus(), f);
+            assertEquals(200, putRetention("{\"" + f + "\":1200}").getResponse().getStatus(), f);
+            assertEquals(200, putRetention("{\"" + f + "\":null}").getResponse().getStatus(), f);
+        }
+        MvcResult r = putRetention("{\"deletedNoteMonths\":24,\"deletedMedicalItemMonths\":36,\"closedAppointmentMonths\":60,"
+                + "\"communicationRegisterMonths\":120}");
+        assertEquals(200, r.getResponse().getStatus(), r.getResponse().getContentAsString());
+        JsonNode s = json(r);
+        assertEquals(24, s.get("deletedNoteMonths").asInt());
+        assertEquals(36, s.get("deletedMedicalItemMonths").asInt());
+        assertEquals(60, s.get("closedAppointmentMonths").asInt());
+        assertEquals(120, s.get("communicationRegisterMonths").asInt());
+        assertEquals(s, json(as(asRole(AccessRole.ADMIN), get("/api/settings/retention"))));
+        assertEquals("deletedNoteMonths=null->24,deletedMedicalItemMonths=null->36,closedAppointmentMonths=null->60,communicationRegisterMonths=null->120",
+                jdbc.queryForList("select detail from audit_events where action = 'RETENTION_SETTINGS_UPDATED' order by id desc limit 1", String.class).get(0));
+    }
+
 }

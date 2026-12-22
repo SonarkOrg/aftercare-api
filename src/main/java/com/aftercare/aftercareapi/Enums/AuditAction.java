@@ -35,5 +35,7 @@ public enum AuditAction {
     // PRIV-A-25 art. 265 communications register
     COMMUNICATION_RECORDED,
     // PRIV-A-07 art. 7 access restrictions and the art. 7 al. 2 override
-    RESTRICTION_RECORDED, RESTRICTION_REVOKED, RESTRICTION_OVERRIDDEN
+    RESTRICTION_RECORDED, RESTRICTION_REVOKED, RESTRICTION_OVERRIDDEN,
+    // PRIV-A-10 destruction of a whole patient file
+    PATIENT_FILE_DESTROYED, PATIENT_DESTRUCTION_PREVIEWED
 }

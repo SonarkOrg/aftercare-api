@@ -57,6 +57,9 @@ public final class RestrictionMap {
         patient(GET, "", DEMOGRAPHICS);
         patient(PUT, "", DEMOGRAPHICS);
         patient(DELETE, "", DEMOGRAPHICS);
+        // PRIV-A-10: destroying the whole file touches every section, so the controller also refuses a caller restricted on ANY section
+        patient(GET, "/destruction-preview", ALL);
+        patient(POST, "/destroy", ALL);
         patient(PUT, "/health-card", DEMOGRAPHICS);
         patient(DELETE, "/health-card", DEMOGRAPHICS);
         patient(GET, "/emergency-contacts", DEMOGRAPHICS);

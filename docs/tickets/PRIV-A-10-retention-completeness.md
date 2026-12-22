@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-10 (`docs/compliance/README.md`, `efvp-produit.md` §6, §10); non-compliance R-11 |
 | Severity / gate | Critical / Prod |
-| Status | todo |
+| Status | done (api: this commit, web: see README row) 2026-12-22. R-11 stays open until the privacy officer sets the periods and ops enable the purge |
 | Type | code |
 | Size | L (> 2 days) |
 | Depends on | Phase 1B merged (duplicate flags, card columns must be destroyed with the file); A-08 for backup alignment (ops). Retention periods are the privacy officer's decision (annexe clinique §7) — the build ships with every new period null and the existing double lock. |
@@ -168,3 +168,30 @@ AccessPolicy rows (insert in `AccessPolicy.RULES` and `AccessMatrix.ROWS` at the
 - 1C/phase-2/3 tables (`appointment_previsits`, `patient_change_requests`, portal sessions/challenges/invites) must
   add themselves to both the purge and the destroy path when they are built (spec revision for each phase).
 - A-25 `communication_register` (V13) must be added to the retention purge AND the destroy path. Open decision (PO / privacy officer): whether art. 265 history outlives the destroyed file; build default of A-25 = purged with an empty-file delete (`purgeByPatientId`), drop that call if the rows must stay.
+
+## Decisions and reasons (wave 3b build)
+| Decision | Why | Rests on | Alternative | Who may override |
+|---|---|---|---|---|
+| All new periods are null (keep) by default, 1..1200 months, existing double lock kept | Nothing irreversible happens until someone decides | R-22.1 art. 16, 111 | Ship default periods | Privacy officer |
+| 4th period for the communication register, by date of communication | The register is otherwise kept forever | R-22.1 art. 16, 265 | No purge of the register | Privacy officer |
+| The proof holds file number, counts, reason, actor; no name | A proof must not recreate the file | r.2 art. 14 | Keep name or creation year | Privacy officer |
+| Audit rows naming the file stay until the audit period | Security record of who did what | Existing audit period | Destroy with the file | Privacy officer |
+| Destroy also deletes register rows, restrictions and overrides | "Destroy the file" leaves nothing about the person | r.2 art. 12 | Keep art. 265 rows | **Open: privacy officer, before production** |
+| ADMIN only, two steps, last name typed, refused while care is open | Irreversible action | Best practice | One confirmation | Lead |
+| A restriction on ANY section keeps the caller out of preview and destroy | Destroying touches every section | R-22.1 art. 7 (A-07) | Only an ALL restriction | Privacy officer |
+| `FOR UPDATE` lock on the patient row | Two destroys at once wrote two proofs; a late child row gave a 500 | Review 2026-12-22 | Optimistic check | Lead |
+| Hourly sweep of rows written during a destroy, whatever the retention switches | Seven columns have no foreign key; the destruction is already confirmed | Review 2026-12-22 | Foreign keys everywhere | Lead |
+
+## Verification (2026-12-22)
+- Backend 1766 tests: 1760 passed, 5 skipped (need a Postgres admin URL), 1 error in a new test's own data, fixed and
+  re-run green with its class (41 tests). Web Karma 1632 passed, i18n 0 findings, initial 631.11 kB.
+- V1..V15 on Postgres 16. Real purge run by the reviewer on a throwaway Postgres database.
+- Live: destroy through the screen at 390 px, double destroy (200 + 404, one proof), a note written during the destroy
+  is deleted, the four periods save and survive a reload, dry run lists all 12 categories.
+- The review found the four new periods could not be saved from the screen (wrong field names on both the form and its
+  test data), fixed here.
+
+## Known limits
+- Purging an appointment leaves the messages written about it until the message period applies.
+- `confirmLastName` ignores separators, accents and case (« tremb lay » matches Tremblay).
+- The 500-row cap of the proof list was not tested with more than 500 rows.
