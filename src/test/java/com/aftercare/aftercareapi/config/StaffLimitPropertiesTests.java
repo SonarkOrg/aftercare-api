@@ -21,14 +21,17 @@ class StaffLimitPropertiesTests {
         assertThat(p.revealsPerHour()).isEqualTo(20);
         assertThat(p.listsPerHour()).isEqualTo(600);
         assertThat(p.denialsPerHour()).isEqualTo(30);
+        assertThat(p.exportsPerHour()).isEqualTo(10);
     }
 
     @Test
     void zeroStaysZero() {
         StaffLimitProperties p = bind(Map.of("aftercare.staff-limits.reveals-per-hour", "0",
-                "aftercare.staff-limits.lists-per-hour", "0", "aftercare.staff-limits.denials-per-hour", "0"));
+                "aftercare.staff-limits.lists-per-hour", "0", "aftercare.staff-limits.denials-per-hour", "0",
+                "aftercare.staff-limits.exports-per-hour", "0"));
         assertThat(p.revealsPerHour()).isZero();
         assertThat(p.listsPerHour()).isZero();
         assertThat(p.denialsPerHour()).isZero();
+        assertThat(p.exportsPerHour()).isZero();
     }
 }

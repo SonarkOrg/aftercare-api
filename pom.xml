@@ -105,6 +105,19 @@
 			<scope>runtime</scope>
 		</dependency>
 		<dependency>
+			<!-- PRIV-A-11: patient export as PDF. Apache-2.0. Version pinned (not managed by Boot); 3.0.8 is the newest release on Central, no OSV advisory. -->
+			<groupId>org.apache.pdfbox</groupId>
+			<artifactId>pdfbox</artifactId>
+			<version>3.0.8</version>
+		</dependency>
+		<dependency>
+			<!-- PRIV-A-11 test only: validates the exported Bundle against the official FHIR R4 JSON schema. Apache-2.0. -->
+			<groupId>com.networknt</groupId>
+			<artifactId>json-schema-validator</artifactId>
+			<version>1.5.9</version>
+			<scope>test</scope>
+		</dependency>
+		<dependency>
 			<groupId>com.h2database</groupId>
 			<artifactId>h2</artifactId>
 			<scope>test</scope>

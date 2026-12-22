@@ -126,7 +126,7 @@ Overlap with 1B (§11.7): **yes** — `DeskLimiter.java`, `DeskProperties.java`,
 - Not yet done: live curl and Playwright checks (390 px signals card, real Retry-After text, acknowledge round trip, role checks). The API on 8080 is the old build and was not restarted.
 
 ### Cut from scope and why
-- Exact hourly refill (20 and 30 tokens per hour sustained): needs a fractional-refill `TokenBucket`; with the int `refillPerMinute` the reveal and denial buckets sustain 60/h after the burst. Reason: it changes `TokenBucket`, used by the public limiter, and is not needed for the acceptance tests.
+- Exact hourly refill (20 and 30 tokens per hour sustained): needed a fractional-refill `TokenBucket`; DONE 2026-12-22 with PRIV-A-11 (`TokenBucket(int, double, Clock)`, `perHour / 60.0` in `StaffLimiter` and `DeskLimiter`). Before that the int refill let reveal and denial buckets sustain 60/h after the burst. Reason: it changes `TokenBucket`, used by the public limiter, and is not needed for the acceptance tests.
 - Counting `APPOINTMENT_LIST_VIEWED` and `PATIENT_SEARCHED` in the distinct-patients signal: the ticket list is built as written, because adding them makes every busy front desk pass 80 patients per day.
 - Per-clinic editable thresholds (80, 10, 20, 600, 30): the ticket says vendor defaults in properties only, and the editing UI is not in the ticket.
 - Shared-store buckets for several instances (A-21), real-time signals and external alerting (A-27).
@@ -137,7 +137,7 @@ Overlap with 1B (§11.7): **yes** — `DeskLimiter.java`, `DeskProperties.java`,
 - "Current state" says NOT_STAFF writes nothing; the code now audits NOT_STAFF per matched rule with its own throttle (`StaffAccessDeniedHandler.java:79-99`, added by A-02). Only the FORBIDDEN branch (`:101-110`, keyed on the raw path) is the R-10 flood, so denial limiting applies to that branch only, as item 4 says.
 - Ticket line numbers have moved (reveal is `PatientFileController.java:74-81`, denial constants `StaffAccessDeniedHandler.java:42-43`); use method names.
 - The list is `UserController.java:57`, not unaudited: it already calls `recordListView` (A-02) and is paged with `?q=`, `?ids=`, `?activeFollowUp=` (A-03). A-03 left "rate limit for q via A-05" open. Decision taken: charge blank `q`, `ids`, `activeFollowUp` and `page > 0`; the first page of a typed `q` is not charged (web debounce 400 ms).
-- `DeskLimiter` refills `max(1, perHour/60)` tokens per minute and `TokenBucket` takes an int `refillPerMinute`, so reveals 20/h and denials 30/h sustain 60/h after the burst. Acceptance 2 (one more reveal after 3 minutes) passes either way.
+- (Superseded 2026-12-22: both limiters now refill `perHour / 60.0`, a true hourly limit.) `DeskLimiter` refilled `max(1, perHour/60)` tokens per minute and `TokenBucket` took an int `refillPerMinute`, so reveals 20/h and denials 30/h sustain 60/h after the burst. Acceptance 2 (one more reveal after 3 minutes) passes either way.
 - Properties: defaults live in `StaffLimitProperties` and are documented in the main `application.yml`; `src/test/resources/application.yml` shadows the main yml, so `aftercare.staff-limits.*=0` is set there. Otherwise shared role subs (`AccessMatrixTests`, frozen `MutableClock`) would hit the 30 denials/h bucket and later 403 assertions would turn into 429. Limit tests use their own context.
 - Migration is `V12__staff_limits_and_signals.sql` (V11 is the last existing); `MigrationTests.v1ToV11AreAppliedSuccessfully` becomes v1ToV12 with a new test. `audit_events_action_check` is re-created from the V11 list plus `STAFF_LIMIT_REACHED` and `SECURITY_SIGNAL_ACKNOWLEDGED`; the resource CHECK needs no change.
 - `recordListView` and desk searches write `APPOINTMENT_LIST_VIEWED` / `PATIENT_SEARCHED`, which are not in the ticket's list (see question 2). `recordListView` dedupes per actor+patient+action+detail+day.
@@ -147,7 +147,7 @@ Overlap with 1B (§11.7): **yes** — `DeskLimiter.java`, `DeskProperties.java`,
 - `DeskProbes.tooMany()` hard-codes the desk messages, so `StaffLimits` is a new helper; first-refusal audit uses `recordAccess(patientId=null)` with resource ENDPOINT.
 
 ### Open questions
-1. Is 60/h sustained for reveals and denials acceptable, or is fractional refill needed? (owner or privacy officer)
+1. (Resolved 2026-12-22: fractional refill built, limits are true hourly limits.) Is 60/h sustained for reveals and denials acceptable, or is fractional refill needed?
 2. Should `APPOINTMENT_LIST_VIEWED` and `PATIENT_SEARCHED` count toward distinct patients per day? (privacy officer)
 3. A scripted client can vary `q` at page 0 without spending a list token (still audited, 2-character minimum). Should typed `q` get its own larger bucket, for example 3000 per hour? (lead and privacy officer; nit, not a blocker)
 4. The working tree mixes A-03, A-44, A-45 and A-05 changes and `Models/Dto/PatientSummaryDTO.java` shows as deleted; the lead splits the commits and confirms the deletion was intended.

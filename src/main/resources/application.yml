@@ -150,10 +150,15 @@ aftercare:
     searches-per-hour: 300
   staff-limits:
     # PRIV-A-05: per staff member, per API instance (the effective limit is the value times the number of instances); 0 disables.
-    # The refill is value/60 per minute, at least 1, so 20 reveals per hour refill 1 per minute.
+    # The refill is value/60 tokens per minute (fractional), so a limit of N per hour allows a burst of N and then at most N per hour.
     reveals-per-hour: 20
     lists-per-hour: 600
     denials-per-hour: 30
+    # PRIV-A-11: whole-file exports per staff member (true hourly limit: burst of 10, then one token every 6 minutes)
+    exports-per-hour: 10
+  export:
+    # PRIV-A-11: 409 EXPORT_TOO_LARGE when the documents to include add up to more than this (bytes); the body is built in memory
+    max-document-bytes: 52428800
   security-signals:
     # PRIV-A-05 daily summary thresholds (vendor defaults for a small clinic; the privacy officer sets the clinic's own).
     distinct-patients-per-day: 80

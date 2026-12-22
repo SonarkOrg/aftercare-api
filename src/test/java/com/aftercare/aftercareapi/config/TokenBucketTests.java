@@ -107,4 +107,40 @@ class TokenBucketTests {
         }
         assertEquals(100, map.size());
     }
+
+    @Test
+    void tenPerHourIsReallyTenPerHour() {
+        TokenBucket b = new TokenBucket(10, 10 / 60.0, clock);
+        for (int i = 0; i < 10; i++) {
+            assertTrue(b.tryConsume().allowed(), "burst " + i);
+        }
+        assertFalse(b.tryConsume().allowed());
+        clock.plus(Duration.ofMinutes(5).plusSeconds(59));
+        assertFalse(b.tryConsume().allowed(), "not before 6 minutes");
+        clock.plus(Duration.ofSeconds(1));
+        assertTrue(b.tryConsume().allowed(), "one more after 6 minutes");
+        assertFalse(b.tryConsume().allowed());
+        // retry-after is the real wait for a token (6 minutes at this rate)
+        assertEquals(360, b.tryConsume().retryAfterSeconds());
+    }
+
+    @Test
+    void atMostTwentyInTheFirstHourAtTenPerHour() {
+        TokenBucket b = new TokenBucket(10, 10 / 60.0, clock);
+        int allowed = 0;
+        for (int minute = 0; minute <= 60; minute++) {
+            while (b.tryConsume().allowed()) {
+                allowed++;
+            }
+            clock.plus(Duration.ofMinutes(1));
+        }
+        assertTrue(allowed <= 20, "allowed " + allowed);
+        assertTrue(allowed >= 19, "allowed " + allowed);
+    }
+
+    @Test
+    void aNonPositiveFractionalRateIsRefused() {
+        assertThrows(IllegalArgumentException.class, () -> new TokenBucket(5, 0.0, clock));
+        assertThrows(IllegalArgumentException.class, () -> new TokenBucket(5, -1.0, clock));
+    }
 }

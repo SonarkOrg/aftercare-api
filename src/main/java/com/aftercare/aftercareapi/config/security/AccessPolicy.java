@@ -60,6 +60,8 @@ public final class AccessPolicy {
         r.add(new Rule(GET, "/api/patients/*/destruction-preview", PATIENT_DELETE));
         r.add(new Rule(POST, "/api/patients/*/destroy", PATIENT_DELETE));
         r.add(new Rule(GET, "/api/patients/*/medical", CLINICAL_READ));
+        // PRIV-A-11: structured export of the whole file (FHIR Bundle or PDF); the NAM needs HEALTH_NUMBER_REVEAL in the controller too
+        r.add(new Rule(POST, "/api/patients/*/export", CLINICAL_READ));
         r.add(new Rule(PUT, "/api/patients/*/health-number", CLINICAL_WRITE));
         r.add(new Rule(DELETE, "/api/patients/*/health-number", CLINICAL_WRITE));
         r.add(new Rule(POST, "/api/patients/*/health-number/reveal", HEALTH_NUMBER_REVEAL));

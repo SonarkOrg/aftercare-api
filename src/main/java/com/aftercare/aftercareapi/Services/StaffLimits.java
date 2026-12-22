@@ -22,6 +22,7 @@ import java.util.OptionalLong;
 public class StaffLimits {
 
     public static final String REVEAL_MESSAGE = "Too many health number reveals; try again later";
+    public static final String EXPORT_MESSAGE = "Too many patient file exports; try again later";
     public static final String LIST_MESSAGE = "Too many list requests; try again later";
 
     private final StaffLimiter limiter;

@@ -22,11 +22,14 @@ public class StaffLimiter {
     public static final String KIND_REVEAL = "reveal";
     public static final String KIND_LIST = "list";
     public static final String KIND_DENIAL = "denial";
+    /** PRIV-A-11: exports of a whole patient file. */
+    public static final String KIND_EXPORT = "export";
     private static final int MAX_KEYS = 10_000;
 
     private final BucketMap<String> reveal;
     private final BucketMap<String> list;
     private final BucketMap<String> denial;
+    private final BucketMap<String> export;
     private final Clock clock;
     /** "sub|kind|hour" keys already reported (access-ordered LRU), so the first refusal of a clock hour is found once. */
     private final Map<String, Boolean> reported = new LinkedHashMap<>(256, 0.75f, true) {
@@ -41,13 +44,14 @@ public class StaffLimiter {
         this.reveal = buckets(props.revealsPerHour());
         this.list = buckets(props.listsPerHour());
         this.denial = buckets(props.denialsPerHour());
+        this.export = buckets(props.exportsPerHour());
     }
 
     private BucketMap<String> buckets(int perHour) {
         if (perHour <= 0) {
             return null;
         }
-        int refill = Math.max(1, perHour / 60);
+        double refill = perHour / 60.0;
         return new BucketMap<>(MAX_KEYS, () -> new TokenBucket(perHour, refill, clock));
     }
 
@@ -56,6 +60,7 @@ public class StaffLimiter {
             case KIND_REVEAL -> reveal;
             case KIND_LIST -> list;
             case KIND_DENIAL -> denial;
+            case KIND_EXPORT -> export;
             default -> throw new IllegalArgumentException("unknown staff limit kind: " + kind);
         };
     }

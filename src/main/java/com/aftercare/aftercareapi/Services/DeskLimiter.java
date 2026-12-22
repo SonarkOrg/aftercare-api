@@ -41,7 +41,7 @@ public class DeskLimiter {
     }
 
     private BucketMap<String> buckets(int perHour) {
-        int refill = Math.max(1, perHour / 60);
+        double refill = perHour / 60.0;
         return new BucketMap<>(MAX_KEYS, () -> new TokenBucket(perHour, refill, clock));
     }
 

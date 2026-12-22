@@ -48,7 +48,7 @@ public final class QuestionnaireParser {
         return base;
     }
 
-    static String englishTranslation(JsonNode underscoreElement) {
+    public static String englishTranslation(JsonNode underscoreElement) {
         if (underscoreElement == null || !underscoreElement.path("extension").isArray()) {
             return null;
         }

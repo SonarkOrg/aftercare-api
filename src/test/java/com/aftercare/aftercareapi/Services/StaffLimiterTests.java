@@ -15,7 +15,7 @@ class StaffLimiterTests {
     private final MutableClock clock = new MutableClock(ZoneId.of("America/Toronto"));
 
     private StaffLimiter limiter(int reveals, int lists, int denials) {
-        return new StaffLimiter(new StaffLimitProperties(reveals, lists, denials), clock);
+        return new StaffLimiter(new StaffLimitProperties(reveals, lists, denials, 0), clock);
     }
 
     @Test

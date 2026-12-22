@@ -37,5 +37,7 @@ public enum AuditAction {
     // PRIV-A-07 art. 7 access restrictions and the art. 7 al. 2 override
     RESTRICTION_RECORDED, RESTRICTION_REVOKED, RESTRICTION_OVERRIDDEN,
     // PRIV-A-10 destruction of a whole patient file
-    PATIENT_FILE_DESTROYED, PATIENT_DESTRUCTION_PREVIEWED
+    PATIENT_FILE_DESTROYED, PATIENT_DESTRUCTION_PREVIEWED,
+    // PRIV-A-11 structured export of a patient file (FHIR Bundle or PDF)
+    PATIENT_EXPORTED
 }

@@ -47,6 +47,7 @@ final class AccessMatrix {
         add(HttpMethod.GET, "/api/patients/*/destruction-preview", ADMIN_ONLY);
         add(HttpMethod.POST, "/api/patients/*/destroy", ADMIN_ONLY);
         add(HttpMethod.GET, "/api/patients/*/medical", CLINICAL);
+        add(HttpMethod.POST, "/api/patients/*/export", CLINICAL);
         add(HttpMethod.PUT, "/api/patients/*/health-number", CLINICAL);
         add(HttpMethod.DELETE, "/api/patients/*/health-number", CLINICAL);
         add(HttpMethod.POST, "/api/patients/*/health-number/reveal", CLINICAL);

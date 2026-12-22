@@ -58,4 +58,7 @@ public interface PatientMessageRepository extends JpaRepository<PatientMessage, 
     @Modifying
     @Query("update PatientMessage m set m.readByPatientAt = :now where m.patient.id = :patientId and m.appointmentId = :ctx and m.sender = com.aftercare.aftercareapi.Enums.MessageSender.STAFF and m.id <= :upToId and m.readByPatientAt is null")
     int markReadByPatientAndAppointment(@Param("patientId") Long patientId, @Param("ctx") Long appointmentId, @Param("upToId") Long upToId, @Param("now") Instant now);
+
+    /** PRIV-A-11: the whole thread of a patient, oldest first (the export is not paged). */
+    List<PatientMessage> findByPatientIdOrderByIdAsc(Long patientId);
 }

@@ -45,6 +45,9 @@ aftercare:
     reveals-per-hour: 0     # shared test subjects (frozen clock) would exhaust a bucket; StaffLimit*Tests switch them on
     lists-per-hour: 0
     denials-per-hour: 0
+    exports-per-hour: 0
+  export:
+    max-document-bytes: 52428800
   restrictions:
     override-minutes: 60
   questionnaires:

@@ -24,14 +24,27 @@ class MigrationTests extends IntegrationTest {
     Flyway flyway;
 
     @Test
-    void v1ToV15AreAppliedSuccessfully() {
+    void v1ToV16AreAppliedSuccessfully() {
         List<MigrationInfo> applied = List.of(flyway.info().applied());
-        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
+        assertEquals(List.of("1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16"), applied.stream().map(m -> m.getVersion().getVersion()).toList());
         for (MigrationInfo m : applied) {
             assertTrue(m.getState().isApplied() && !m.getState().isFailed(), m.getVersion() + " " + m.getState());
         }
         assertEquals(0, flyway.info().pending().length);
         assertEquals("baseline", applied.get(0).getDescription());
+    }
+
+    @Test
+    void v16AcceptsEveryAuditActionIncludingTheExportAndStillRejectsOthers() {
+        Timestamp now = Timestamp.from(Instant.parse("2026-10-14T16:00:00Z"));
+        for (com.aftercare.aftercareapi.Enums.AuditAction action : com.aftercare.aftercareapi.Enums.AuditAction.values()) {
+            jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v16-check', ?, 'PATIENT')", now, action.name());
+        }
+        assertEquals(1, jdbc.queryForObject("select count(*) from audit_events where actor_sub = 'zzz-v16-check' and action = 'PATIENT_EXPORTED'", Integer.class));
+        var bad = assertThrows(DataIntegrityViolationException.class,
+                () -> jdbc.update("insert into audit_events (occurred_at, actor_sub, action, resource_type) values (?, 'zzz-v16-check', 'BOGUS', 'PATIENT')", now));
+        assertTrue(bad.getMessage().toLowerCase().contains("audit_events_action_check"), bad.getMessage());
+        jdbc.update("delete from audit_events where actor_sub = 'zzz-v16-check'");
     }
 
     @Test

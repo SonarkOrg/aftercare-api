@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-11 (`docs/compliance/README.md`, `efvp-produit.md` §5.4, §10); non-compliance R-46 |
 | Severity / gate | Critical / Prod |
-| Status | todo |
+| Status | built 2026-12-22 (commit shas in docs/tickets/README.md) |
 | Type | code |
 | Size | L (> 2 days: FHIR mapper, PDF, endpoint, UI) |
 | Depends on | Phase 1B merged (card columns, nullable questionnaire on walk-ins). A-25 (art. 265 register) for exports sent outside the clinic — this ticket ships with that destination disabled until A-25 lands. A-01 (no mask) so the export never carries a mask. |
@@ -147,3 +147,32 @@ with all current values + `PATIENT_EXPORTED`. No table.
   time; until confirmed use `urn:oid:` only if confirmed, else omit the identifier and keep `includeHealthNumber`
   off.
 - Clinic-wide export is A-12.
+
+## Decisions and reasons (2026-12-22)
+These replace the text above where they differ.
+
+| Decision | Why | Rests on | Alternative | Who may override |
+|---|---|---|---|---|
+| Third-party export is enabled and carries the art. 265 entry in the same request | A-25 exists; no double entry; the file, the audit row and the register entry commit together | art. 265 | Two separate steps | Lead / privacy officer |
+| Third party needs CLINICAL_WRITE | Same rule as adding a register entry by hand | A-25 | CLINICAL_READ | Privacy officer |
+| The file is built in memory, then recorded, then sent; 409 over 50 MB of documents | Never a truncated file and never an unrecorded export | engineering | Streaming | Lead |
+| A restriction on ANY section refuses the export | The export holds every section | art. 7 | Export without the hidden sections (would look complete when it is not) | Privacy officer |
+| Default: PDF, given to the person, no health number | Two clicks for the usual request; the health number is the most sensitive field | necessity, art. 13 | - | Clinic |
+| The PDF lists documents without their contents; FHIR can embed them | Documents can be downloaded one by one | ticket | Merge files into the PDF | Lead |
+| PDF in the patient's language with the exact question asked and the labels used on screen | A person must be able to read their own file; the first version printed internal codes | art. 106 | - | Lead |
+| An empty list reads "Rien de consigné au dossier", never "Aucun" | "Allergies: none" would be a clinical statement nobody made | clinical safety | - | Clinician |
+| Health number identifier uses the Infoway URI, which is a DRAFT entry on the Canadian registry | Best published source found | simplifier.net entry, 2017-01-06 | Omit `system` (one line) | Lead |
+| Limits per hour are now real for every staff and desk limit | The refill was at least 1 per minute, so 10 per hour allowed about 60 | A-05 | - | Lead |
+
+## Verification (2026-12-22)
+- 1828 backend tests, 0 failures, 5 skipped (need a Postgres superuser), in alphabetical and reverse order; official FHIR
+  R4 schema test; web 1654 tests; dependency gate pass; V1..V16 on real Postgres 16.
+- Live: PDF, FHIR with documents and health number, third party with its register row, RECEPTION has no button and gets
+  403, a restricted physician gets the restriction message, the 11th export answers 429 with 359 s, FHIR references all
+  resolve, access log shows readable labels. PDF pages read by eye in French.
+
+## Not verified / open
+- No other system has imported the FHIR file. PDF/UA (tagged, screen-reader friendly) is not done.
+- The "too large" message was tested automatically only.
+- PDF labels are a copy of the web labels; nothing checks that the two stay equal.
+- [PO] Access log and register entries are not in the export; all undeleted clinical notes are.
