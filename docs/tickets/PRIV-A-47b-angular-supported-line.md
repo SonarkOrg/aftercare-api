@@ -74,4 +74,4 @@ migrations rewrite, `docs/security/dependency-waivers.md`.
 - A real Auth0 login, callback and silent token renewal (no tenant here): required before production.
 - Build and test tools (not shipped to users) still have advisories in `npm audit` (Karma's socket.io, http-proxy-middleware…).
   The gate covers shipped code only. Clearing them all means replacing Karma and the webpack builder: separate ticket.
-- The CI workflow now uses Node 22.23.5; no GitHub run has been observed yet.
+- The CI workflow now uses Node 22.23.5; the GitHub run of 49e959b is green.

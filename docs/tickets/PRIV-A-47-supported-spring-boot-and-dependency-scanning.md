@@ -4,7 +4,7 @@
 |---|---|
 | Source | EFVP action A-47 (`docs/compliance/README.md`, `efvp-produit.md` §10, §8.2); risk R-48 |
 | Severity / gate | High / Prod |
-| Status | done except acceptance 6 (GitHub CI run not yet observed). The web waivers are gone since PRIV-A-47b (2026-12-22); acceptance 4 checked live 2026-12-14. |
+| Status | done 2026-12-22. Acceptance 6: CI green on api dd7a42d and web 49e959b (the API runs had been red since 2026-12-14: critical Tomcat advisory and an order-dependent test, both fixed). Web waivers gone since PRIV-A-47b. |
 | Type | code (build) + CI config |
 | Size | L (> 2 days: two upgrade steps, full test suite, live run) |
 | Depends on | Phase 1B merged (the whole suite must be stable first); before PRIV-A-29 (test the upgraded code) |
